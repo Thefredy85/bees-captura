@@ -104,13 +104,14 @@ public class CapturaService extends AccessibilityService {
             String texto = String.join("\n", lineas);
             if (!LINEA_PRODUCTO.matcher(texto).find()) return;
             String codigo = codigoDe(texto);
-            if (codigo != null && registrados.contains(codigo)) return;   // ya está en el registro de hoy
+            if (codigo != null && registrados.contains(codigo)) { yaRegistrado(plat, codigo); return; }   // ya está: solo el aviso, sin abrir Bee's
+            if (codigo != null && leidos.containsKey(codigo) && ahora - leidos.get(codigo) < 12 * 3600 * 1000L) return;   // ya se leyó en este turno
             if (!TOTAL.matcher(texto).find()) {
-                // Pedido nuevo que no se ve completo (el total queda abajo): se lee completo en silencio
-                if (codigo == null || (codigo.equals(ultimoLeido) && ahora - ultimoLeidoT < 300000)) return;
+                // Pedido nuevo que no se ve completo (el total queda abajo): se lee completo en silencio (una sola vez por turno)
+                if (codigo == null) return;
                 final String cod = codigo;
                 if (lecturaPendiente != null) h.removeCallbacks(lecturaPendiente);
-                lecturaPendiente = () -> { lecturaPendiente = null; if (!ocupado) { ultimoLeido = cod; ultimoLeidoT = System.currentTimeMillis(); capturaSilenciosa(); } };
+                lecturaPendiente = () -> { lecturaPendiente = null; if (!ocupado && !registrados.contains(cod)) { leidos.put(cod, System.currentTimeMillis()); capturaSilenciosa(); } };
                 h.postDelayed(lecturaPendiente, 1800);
                 return;
             }
@@ -118,12 +119,44 @@ public class CapturaService extends AccessibilityService {
             if (firma.equals(ultimaFirmaDeteccion) && ahora - ultimaFirmaT < 120000) return;
             ultimaFirmaDeteccion = firma;
             ultimaFirmaT = ahora;
+            if (codigo != null) leidos.put(codigo, ahora);
             avisarDetectado(texto, plat);
         } catch (Exception ignored) { }
     }
 
-    private long ultimaDeteccion = 0, ultimaFirmaT = 0, ultimoLeidoT = 0;
-    private String ultimaFirmaDeteccion = "", ultimoLeido = "";
+    private long ultimaDeteccion = 0, ultimaFirmaT = 0;
+    private String ultimaFirmaDeteccion = "";
+    /** Pedidos ya leídos en este turno: no se vuelven a leer solos (con el hexágono sí). */
+    private final java.util.Map<String, Long> leidos = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
+    /** Cuándo se mostró «Ya registrado» de cada pedido (para no repetirlo a cada movimiento). */
+    private final java.util.Map<String, Long> avisadosYa = new java.util.HashMap<>();
+
+    /** Abriste un pedido que ya está registrado: el hexágono se pone verde y sale «Ya registrado», sin abrir Bee's. */
+    private void yaRegistrado(String plat, String cod) {
+        long ahora = System.currentTimeMillis();
+        Long antes = avisadosYa.get(cod);
+        if (antes != null && ahora - antes < 10 * 60 * 1000) return;
+        avisadosYa.put(cod, ahora);
+        h.post(() -> {
+            if (burbuja == null) return;
+            burbuja.setEstado(Burbuja.HECHO);
+            if (globo() != null) globo().aviso(plat, "✓ Ya registrado", plat + " #" + cod, lp.x, lp.y, burbuja.getWidth());
+        });
+    }
+
+    /** Modo registro (otro día) desde la pantalla de Bee's: el hexágono morado. */
+    static void modoRegistro(boolean activo) {
+        CapturaService s = instancia;
+        if (s == null) return;
+        s.h.post(() -> { if (s.burbuja != null) s.burbuja.setModo(activo); });
+    }
+
+    /** Bee's no pudo registrar solo (necesita revisión): pregunta con el globito junto al hexágono, sin abrir Bee's. */
+    static void preguntarRevision(String texto, String plat) {
+        CapturaService s = instancia;
+        if (s == null) return;
+        s.h.post(() -> s.preguntarRegistro(texto, plat));
+    }
     private Runnable lecturaPendiente = null;
     private boolean silencioso = false, usarGesto = false;
     /** Números de pedido ya registrados hoy (los manda la pantalla de Bee's). */
@@ -640,6 +673,7 @@ public class CapturaService extends AccessibilityService {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
 
         burbuja = new Burbuja(this);
+        burbuja.setModo(Latido.prefs(this).getLong("modo_hasta", 0) > System.currentTimeMillis());
 
         lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,

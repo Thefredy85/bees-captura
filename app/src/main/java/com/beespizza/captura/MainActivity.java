@@ -230,7 +230,7 @@ public class MainActivity extends Activity {
                 org.json.JSONArray a = new org.json.JSONArray(json);
                 java.util.Set<String> s = new java.util.HashSet<>();
                 for (int k = 0; k < a.length(); k++) s.add(a.optString(k));
-                synchronized (CapturaService.registrados) { CapturaService.registrados.clear(); CapturaService.registrados.addAll(s); }
+                CapturaService.registrados.addAll(s);   // se suma a los del servidor (no se borran)
             } catch (Exception ignored) { }
         }
 
@@ -296,6 +296,15 @@ public class MainActivity extends Activity {
                 }
             }).start();
         }
+
+        @JavascriptInterface
+        public void modoRegistro(boolean activo, double hasta) {
+            Latido.prefs(MainActivity.this).edit().putLong("modo_hasta", activo ? (long) hasta : 0).apply();
+            CapturaService.modoRegistro(activo);
+        }
+
+        @JavascriptInterface
+        public void preguntarRevision(String texto, String plat) { CapturaService.preguntarRevision(texto, plat); }
 
         @JavascriptInterface
         public void volver() {

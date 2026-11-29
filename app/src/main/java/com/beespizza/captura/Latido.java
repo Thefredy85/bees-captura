@@ -26,7 +26,7 @@ import java.net.URL;
 final class Latido {
 
     private static final String RPC = "https://iwjhmdeffwhqxmcivfso.supabase.co/rest/v1/rpc/delivery_latido";
-    private static final long CADA_MS = 2 * 60 * 1000;
+    private static final long CADA_MS = 60 * 1000;
     private static final Handler h = new Handler(Looper.getMainLooper());
     private static Context app;
     private static boolean corriendo = false;
@@ -160,6 +160,9 @@ final class Latido {
                 if (r.has("captura")) aplicarCaptura(c, r.optBoolean("captura", true));
                 // Registro automático: lo prende el administrador desde su celular; las tabletas lo saben en el siguiente latido
                 if (r.has("auto_hasta")) prefs(c).edit().putLong("auto_hasta", r.optLong("auto_hasta", 0)).apply();
+                // Pedidos ya registrados (de cualquier tableta): así no se vuelven a leer aunque Bee's esté cerrada
+                org.json.JSONArray cods = r.optJSONArray("codigos");
+                if (cods != null) for (int i = 0; i < cods.length(); i++) CapturaService.registrados.add(cods.optString(i));
             } catch (Exception ignored) {
             } finally { if (con != null) con.disconnect(); }
         }).start();

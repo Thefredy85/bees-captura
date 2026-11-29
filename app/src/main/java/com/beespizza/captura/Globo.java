@@ -134,6 +134,13 @@ final class Globo {
         });
     }
 
+    /** Aviso corto sin botones (por ejemplo «Ya registrado»): se quita solo. */
+    void aviso(String plat, String encabezado, String mensaje, int anclaX, int anclaY, int anchoAncla) {
+        quitar();
+        LinearLayout caja = tarjeta(plat, encabezado, VERDE, mensaje, null);
+        mostrar(caja, anclaX, anclaY, anchoAncla, 3500);
+    }
+
     /** Dónde va la tarjeta: a la derecha del hexágono si cabe; si no, a la izquierda. */
     private int[] posicion(int anclaX, int anclaY, int anchoAncla) {
         int ancho = c.getResources().getDisplayMetrics().widthPixels;

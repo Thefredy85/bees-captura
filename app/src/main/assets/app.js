@@ -339,9 +339,9 @@ function registrar(){
   pintarTodo();
   // Regresa solo a la app de pedidos (con tiempo para deshacer)
   clearTimeout(timerVolver);
-  if (APP && window.Android.volver) timerVolver = setTimeout(() => { if (estadoConf !== 'registrado') return; estadoConf = 'vacio'; pintarConfirmar(); window.Android.volver(); }, 2600);
+  if (APP && window.Android.volver) timerVolver = setTimeout(() => { if (estadoConf !== 'registrado') return; estadoConf = 'vacio'; pintarConfirmar(); window.Android.volver(); }, volverRapido ? 300 : 2600);
 }
-let timerVolver = null;
+let timerVolver = null, volverRapido = false;   // si Bee's se abrió sola para registrar, regresa de inmediato
 function pantallaExito(){
   return `<div class="exito">
     <div class="check hex" aria-hidden="true"><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></div>
@@ -853,8 +853,10 @@ function editorPedido(o, s){
 /* ---------- Modo registro (días pasados) ---------- */
 const MODO_MIN = 15;
 let modoReg = (() => { const m = store.get('bees.modoReg', null); return m && m.hasta > Date.now() ? m : null; })();
-function tocarModo(){ if (!modoReg) return; modoReg.hasta = Date.now() + MODO_MIN * 60000; store.set('bees.modoReg', modoReg); }
+function tocarModo(){ if (!modoReg) return; modoReg.hasta = Date.now() + MODO_MIN * 60000; store.set('bees.modoReg', modoReg); avisarModo(); }
+function avisarModo(){ if (APP && window.Android.modoRegistro) { try { window.Android.modoRegistro(!!modoReg, modoReg ? modoReg.hasta : 0); } catch(e) {} } }   // hexágono morado
 function pintarModo(){
+  avisarModo();
   const b = $('modoReg');
   b.hidden = !modoReg;
   if (modoReg) { $('modoRegDia').textContent = 'Registrando para: ' + nombreDia(modoReg.dia); $('modoRegPor').textContent = modoReg.por; }
@@ -1157,13 +1159,18 @@ window.pedidoDetectado = async (t, plataforma, lanzada) => {
   const limpio = !excelLines(order).pending && !order.alerts.length && !buscarDup(dayOf()).otros.length && !modoReg;
   if (autoOn && Date.now() < autoHasta && limpio) {
     const n = order.number;
-    registrandoAuto = true; await registrar();
+    registrandoAuto = true; volverRapido = !!lanzada; await registrar(); volverRapido = false;
     aviso('Pedido #' + n + ' registrado automáticamente.');
     // Si Bee's estaba atrás (en otra app), no la trae al frente: se queda registrando en silencio
     if (!lanzada && document.hidden) { clearTimeout(timerVolver); estadoConf = 'vacio'; }
     return;
   }
   fallo('necesita revisión (' + (order.alerts.length ? order.alerts.length + ' alerta(s)' : 'productos sin acomodar') + '); quedó en la pantalla de confirmar');
+  // Si Bee's no está a la vista (o se abrió sola), no se queda encima de la app de pedidos: pregunta con el globito del hexágono
+  if ((lanzada || document.hidden) && APP && window.Android.preguntarRevision) {
+    try { window.Android.preguntarRevision(String(t || ''), plataformaHint || (order && order.platform) || ''); } catch(e) {}
+    descartar(); return;
+  }
   detectado = true; ir('vConfirmar'); pintarConfirmar();
 };
 window.actualizarEstado = () => { pintarAjustes(); if (estadoConf === 'vacio') pintarConfirmar(); if (SYNC()) subirCola(); };

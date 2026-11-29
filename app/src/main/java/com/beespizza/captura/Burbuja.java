@@ -19,7 +19,11 @@ public class Burbuja extends View {
 
     static final int LISTO = 0, LEYENDO = 1, HECHO = 2;
 
-    private static final int MIEL = 0xFFF2B705, TINTA = 0xFF3A2C00, VERDE = 0xFF1F7A4D, BLANCO = 0xFFFFFFFF;
+    private static final int MIEL = 0xFFF2B705, TINTA = 0xFF3A2C00, VERDE = 0xFF1F7A4D, BLANCO = 0xFFFFFFFF, MORADO = 0xFF7F77DD, MORADO_OSC = 0xFF3C3489;
+
+    /** Modo registro (capturar otro día): el hexágono se pinta morado para que se distinga. */
+    private boolean modo = false;
+    void setModo(boolean m) { if (modo != m) { modo = m; invalidate(); } }
 
     private int estado = LISTO;
     private float fase = 0f;
@@ -99,14 +103,14 @@ public class Burbuja extends View {
             float s = 0.7f + 0.3f * Math.min(1f, fase * 3f);
             c.scale(s, s, cx, cy);
         }
-        relleno.setColor(estado == LEYENDO ? TINTA : estado == HECHO ? VERDE : MIEL);
+        relleno.setColor(estado == LEYENDO ? TINTA : estado == HECHO ? VERDE : modo ? MORADO : MIEL);
         c.drawPath(hex, relleno);
-        borde.setColor(estado == HECHO ? VERDE : TINTA);
+        borde.setColor(estado == HECHO ? VERDE : modo && estado == LISTO ? MORADO_OSC : TINTA);
         c.drawPath(hex, borde);
 
         float u = w / 24f;   // unidades del ícono (como un viewBox de 24)
         if (estado == LISTO) {
-            trazo.setColor(TINTA);
+            trazo.setColor(modo ? BLANCO : TINTA);
             // esquinas de "escanear" y una línea al centro
             Path p = new Path();
             float o = (hh - w) / 2f;
