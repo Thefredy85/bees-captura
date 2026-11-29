@@ -185,16 +185,21 @@ final class Imprenta {
         c.drawText(copia, ANCHO - MD - 18 - tc.measureText(copia), y + 42, tc);
         y += 64 + 16;
 
-        // Número del pedido enorme
-        String cod = "#" + p.optString("code");
+        // Número del pedido enorme. Si es muy largo (Rappi), el número completo chico y los últimos 4 dígitos en grande
+        String code = txt(p, "code");
+        String grande = "#" + code;
+        if (code.length() > 7) {
+            y = centrado(c, "Orden #" + code, texto(MONO, 26, Color.BLACK), y + 2);
+            grande = "…" + code.substring(code.length() - 4);
+        }
         TextPaint tn = texto(NEGRITA, 92, Color.BLACK);
-        while (tn.measureText(cod) > ancho && tn.getTextSize() > 40) tn.setTextSize(tn.getTextSize() - 4);
-        c.drawText(cod, M + (ancho - tn.measureText(cod)) / 2f, y + 82, tn);
+        while (tn.measureText(grande) > ancho && tn.getTextSize() > 40) tn.setTextSize(tn.getTextSize() - 4);
+        c.drawText(grande, M + (ancho - tn.measureText(grande)) / 2f, y + 82, tn);
         y += 100;
 
         // Cliente y hora
         TextPaint tm = texto(MONO, 24, Color.BLACK);
-        String cli = p.optString("cust").toUpperCase(Locale.ROOT);
+        String cli = txt(p, "cust").toUpperCase(Locale.ROOT);
         if (!cli.isEmpty()) { y = centrado(c, cli, tm, y); }
         y = centrado(c, "Entró " + hora(p.optString("created_at")), tm, y);
         y += 8;
@@ -209,7 +214,7 @@ final class Imprenta {
             JSONObject x = prods.getJSONObject(i);
             int q = Math.max(1, x.optInt("q", x.optInt("qty", 1)));
             nProd += q;
-            String tam = x.optString("tam", "");
+            String tam = txt(x, "tam");
             if (tam.equals("35") || tam.equals("40")) { nPizza += q; if (tam.equals("40")) n40 += q; }
             if (i > 0) { linea(c, f, y, 2, true); y += 16; }
             // cantidad grande y nombre en mayúsculas
@@ -220,7 +225,7 @@ final class Imprenta {
             TextPaint tp = texto(NEGRITA, 36, Color.BLACK);
             y = bloque(c, x.optString("n", x.optString("name")).toUpperCase(Locale.ROOT), tp, x0, ancho - 84, y);
             // tamaño y orilla como etiquetas
-            String ori = x.optString("ori", x.optBoolean("orilla", false) ? "Queso" : "");
+            String ori = txt(x, "ori"); if (ori.isEmpty() && x.optBoolean("orilla", false)) ori = "Queso";
             if (!tam.isEmpty() || !ori.isEmpty()) {
                 int xe = x0;
                 y += 6;
@@ -237,13 +242,13 @@ final class Imprenta {
                 String s = o instanceof JSONObject ? ((JSONObject) o).optString("n") : String.valueOf(o);
                 if (!s.isEmpty()) y = bloque(c, "· " + s, ts, x0, ancho - 84, y);
             }
-            String nota = x.optString("nota", "");
+            String nota = txt(x, "nota");
             if (!nota.isEmpty()) y = bloque(c, "» " + nota, texto(NEGRITA, 26, Color.BLACK), x0, ancho - 84, y);
             y += 10;
         }
 
         // Nota del cliente en recuadro
-        String nota = tk != null ? tk.optString("nota", "") : limpiar(p.optString("nota", ""));
+        String nota = tk != null ? txt(tk, "nota") : limpiar(txt(p, "nota"));
         if (!nota.isEmpty()) {
             y += 8;
             int y0 = y;
@@ -266,6 +271,13 @@ final class Imprenta {
         y = centrado(c, "Bee's Pizza Sullivan", texto(MONO, 22, Color.BLACK), y + 4);
         y += 20;
         return Bitmap.createBitmap(b, 0, 0, ANCHO, Math.min(y, b.getHeight()));
+    }
+
+    /** Texto de un campo; vacío si no viene o viene como null (optString devolvería la palabra «null»). */
+    private static String txt(JSONObject o, String k) {
+        if (o == null || !o.has(k) || o.isNull(k)) return "";
+        String v = o.optString(k, "").trim();
+        return v.equalsIgnoreCase("null") ? "" : v;
     }
 
     private static TextPaint texto(Typeface tf, float size, int color) {
