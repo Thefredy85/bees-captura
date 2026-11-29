@@ -164,7 +164,7 @@ final class Imprenta {
 
     private static final Typeface NEGRITA = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
     private static final Typeface MONO = Typeface.MONOSPACE;
-    private static final int M = 28;   // margen a cada lado (el papel corta un poco las orillas)
+    private static final int M = 10, MD = 54;   // márgenes izquierdo y derecho: la impresora no alcanza a imprimir el borde derecho
 
     private static Bitmap dibujar(JSONObject p, String copia) throws Exception {
         Bitmap b = Bitmap.createBitmap(ANCHO, 3200, Bitmap.Config.ARGB_8888);
@@ -172,24 +172,24 @@ final class Imprenta {
         c.drawColor(Color.WHITE);
         Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
         f.setColor(Color.BLACK);
-        int y = 10, ancho = ANCHO - 2 * M;
+        int y = 10, ancho = ANCHO - M - MD;
 
         // Plataforma en barra negra y la copia (COCINA / CORTE) a la derecha
         String plat = nombre(p.optString("plat"));
         f.setStyle(Paint.Style.FILL);
-        c.drawRect(M, y, ANCHO - M, y + 64, f);
+        c.drawRect(M, y, ANCHO - MD, y + 64, f);
         TextPaint t = texto(NEGRITA, 38, Color.WHITE);
         t.setLetterSpacing(0.12f);
         c.drawText(plat, M + 18, y + 46, t);
         TextPaint tc = texto(NEGRITA, 24, Color.WHITE);
-        c.drawText(copia, ANCHO - M - 18 - tc.measureText(copia), y + 42, tc);
+        c.drawText(copia, ANCHO - MD - 18 - tc.measureText(copia), y + 42, tc);
         y += 64 + 16;
 
         // Número del pedido enorme
         String cod = "#" + p.optString("code");
         TextPaint tn = texto(NEGRITA, 92, Color.BLACK);
         while (tn.measureText(cod) > ancho && tn.getTextSize() > 40) tn.setTextSize(tn.getTextSize() - 4);
-        c.drawText(cod, (ANCHO - tn.measureText(cod)) / 2f, y + 82, tn);
+        c.drawText(cod, M + (ancho - tn.measureText(cod)) / 2f, y + 82, tn);
         y += 100;
 
         // Cliente y hora
@@ -253,7 +253,7 @@ final class Imprenta {
             y = bloque(c, nota, texto(MONO, 28, Color.BLACK), M + 16, ancho - 32, y);
             y += 10;
             f.setStyle(Paint.Style.STROKE); f.setStrokeWidth(4);
-            c.drawRect(M, y0, ANCHO - M, y, f);
+            c.drawRect(M, y0, ANCHO - MD, y, f);
             f.setStyle(Paint.Style.FILL);
             y += 14;
         }
@@ -282,7 +282,7 @@ final class Imprenta {
     }
 
     private static int centrado(Canvas c, String s, TextPaint t, int y) {
-        StaticLayout l = new StaticLayout(s, t, ANCHO - 2 * M, Layout.Alignment.ALIGN_CENTER, 1.0f, 0, false);
+        StaticLayout l = new StaticLayout(s, t, ANCHO - M - MD, Layout.Alignment.ALIGN_CENTER, 1.0f, 0, false);
         c.save(); c.translate(M, y); l.draw(c); c.restore();
         return y + l.getHeight() + 2;
     }
@@ -304,7 +304,7 @@ final class Imprenta {
         l.setStyle(Paint.Style.STROKE);
         l.setStrokeWidth(grosor);
         if (punteada) l.setPathEffect(new DashPathEffect(new float[]{8, 6}, 0));
-        c.drawLine(M, y, ANCHO - M, y, l);
+        c.drawLine(M, y, ANCHO - MD, y, l);
     }
 
     private static JSONArray desdeItems(JSONArray items) {
