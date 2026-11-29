@@ -309,7 +309,7 @@ public class CapturaService extends AccessibilityService {
     // Nunca toca Aceptar, Aceptación manual, Más opciones ni Pedido listo.
 
     private boolean autoDidi = false;
-    private long baseDidi = -1;
+    private long baseDidi = -1, diagDidiT = 0;
     private static final Pattern DIDI_PENDIENTE = Pattern.compile("(?im)(nuevo pedido|^\\s*aceptar\\s*$|^\\s*ver\\s*$|rechazar)");
 
     private void revisarDidi(AccessibilityNodeInfo raiz, String pkg) {
@@ -326,7 +326,18 @@ public class CapturaService extends AccessibilityService {
         int corte = pant.left + Math.round(Math.max(1, pant.width()) * 0.40f);
         List<Nodo> nums = new ArrayList<>();
         for (Nodo x : todos) if (x.r.centerX() < corte && NUM_TARJETA.matcher(x.s).matches()) nums.add(x);
-        if (nums.isEmpty()) return;
+        if (nums.isEmpty()) {
+            // Diagnóstico (cada 10 min como máximo): qué texto deja ver DiDi cuando no se encuentran tarjetas #N
+            long ah = System.currentTimeMillis();
+            if (ah - diagDidiT > 10 * 60 * 1000) {
+                diagDidiT = ah;
+                try {
+                    Latido.diagnostico(this, new org.json.JSONObject().put("plat", "DiDi").put("aviso", "didi_sin_tarjetas")
+                            .put("nodos", todos.size()).put("texto", todo.length() > 1500 ? todo.substring(0, 1500) : todo));
+                } catch (Exception ignored) { }
+            }
+            return;
+        }
         Collections.sort(nums, (a, b) -> Integer.compare(a.r.top, b.r.top));
         long hasta = Latido.prefs(this).getLong("auto_hasta", 0);
         boolean primera = hasta != baseDidi;
