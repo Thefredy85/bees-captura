@@ -10,8 +10,8 @@ android {
         applicationId 'com.beespizza.captura'
         minSdk 26          // Huawei MediaPad M5 lite (Android 8.0)
         targetSdk 34
-        versionCode 26
-        versionName '1.15'
+        versionCode 27
+        versionName '1.16'
     }
 
     // Misma firma en cada compilación, para poder actualizar la app sin desinstalarla

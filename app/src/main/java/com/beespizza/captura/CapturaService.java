@@ -65,6 +65,7 @@ public class CapturaService extends AccessibilityService {
         instancia = this;
         if (Latido.capturaActiva(this)) mostrarBurbuja();
         Latido.iniciar(this);
+        Imprenta.iniciar(this);
     }
 
     /** Un supervisor activó o desactivó la captura en todas las tabletas. */

@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
         manejar(getIntent());
         revisarActualizacion();
         Latido.iniciar(this);
+        Imprenta.iniciar(this);
         Latido.ahora(this);
     }
 
@@ -305,6 +306,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void preguntarRevision(String texto, String plat) { CapturaService.preguntarRevision(texto, plat); }
+
+        @JavascriptInterface
+        public String imprentaEstado() {
+            try {
+                return new JSONObject().put("madre", Imprenta.esMadre(MainActivity.this)).put("ip", Imprenta.ip(MainActivity.this)).toString();
+            } catch (Exception e) { return "{}"; }
+        }
+
+        @JavascriptInterface
+        public void imprentaConfig(boolean madre, String ip) { Imprenta.configurar(MainActivity.this, madre, ip); }
+
+        /** Ticket de prueba; contesta en window.imprentaResultado(error) (null si salió bien). */
+        @JavascriptInterface
+        public void imprentaPrueba() {
+            new Thread(() -> {
+                String err = Imprenta.prueba(MainActivity.this);
+                runOnUiThread(() -> js("window.imprentaResultado && imprentaResultado(" + (err == null ? "null" : JSONObject.quote(err)) + ")"));
+            }).start();
+        }
 
         @JavascriptInterface
         public void volver() {

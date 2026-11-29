@@ -45,6 +45,7 @@ public class AvisosService extends NotificationListenerService {
     public void onListenerConnected() {
         super.onListenerConnected();
         Latido.iniciar(this);
+        Imprenta.iniciar(this);
     }
 
     @Override

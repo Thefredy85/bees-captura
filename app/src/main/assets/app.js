@@ -60,7 +60,7 @@ function filaAEntrada(r){
 function entradaAFila(e){
   const f = {id:e.id, dia:e.dia, plat:PKEY[e.platform], code:e.number, cust:e.client||null, items:e.items, lineas:e.lines,
     total:e.total, total_nota:e.totalNote||null, suma:e.sum, nota:(e.notes||[]).join(' · ')||null,
-    tableta:e.platform||null, texto:e.texto||null, created_at:e.created, origen:e.origen||null};
+    tableta:e.platform||null, texto:e.texto||null, created_at:e.created, origen:e.origen||null, ticket:e.ticket||null};
   if (e.tarde) { f.tarde = true; f.por = e.por || null; }
   if (!f.created_at) delete f.created_at;
   return f;
@@ -312,6 +312,21 @@ function enlazarPedido(){
   const bv = $('btnVolver'); if (bv) bv.onclick = () => window.Android.volver();
 }
 let ultimoId = null;
+/* Lo que necesita el ticket de cocina y corte (la tableta madre lo imprime): productos con tamaño, orilla,
+   lo que eligió el cliente (bebidas, dips, partes del combo) y sus notas, ya sin el texto de relleno de las apps. */
+function limpiarNota(t){
+  return String(t || '').replace(/cancelar s[oó]lo los art[ií]culos agotados\.?/ig, '')
+    .replace(/^\s*(?:\S*\d\S*|[^\p{L}\s]+|\p{L}|[Yy]o)(?:\s+(?=\p{Lu})|\s*$)/u, '').replace(/\s{2,}/g, ' ').trim();
+}
+function datosTicket(o){
+  const prods = o.products.map(p => {
+    const ori = p.mods.find(m => /orilla/i.test(m.name));
+    return {q:p.qty, n:(p.map && p.map.excel) || p.name, tam:p.tam || null, ori: ori ? ori.name.replace(/^orilla\s+(de\s+)?/i, '') : null,
+      sub:p.mods.filter(m => !/orilla/i.test(m.name) && !/^\s*(35|40)\s*cm\s*$/i.test(m.name)).map(m => m.name),
+      nota:p.notes.map(limpiarNota).filter(Boolean).join(' · ')};
+  });
+  return {prods, nota:o.orderNotes.map(limpiarNota).filter(Boolean).join(' · ')};
+}
 function registrar(){
   const origen = registrandoAuto ? 'auto' : (detectado ? 'detectado' : 'boton');
   registrandoAuto = false;
@@ -325,7 +340,8 @@ function registrar(){
   const e = {id, dia:day, platform:order.platform, number:order.number, client:order.client||'', created:now.toISOString(),
     time: day === hoy() ? hhmm(now) : '', items:xl.items, lines:xl.lines.map(l => ({excel:l.excel, qty:l.qty})),
     total:order.total, totalNote:order.totalNote, sum:order.sum,
-    notes:[...order.orderNotes, ...order.products.flatMap(p => p.notes), ...order.alerts], texto: texto.slice(0, 8000), origen};
+    notes:[...order.orderNotes, ...order.products.flatMap(p => p.notes), ...order.alerts], texto: texto.slice(0, 8000), origen,
+    ticket: datosTicket(order)};
   if (modoReg) { e.tarde = true; e.por = modoReg.por; e.notes.push('Registrado después por ' + modoReg.por); }
   if (!EN_EXCEL(order.platform)) e.lines = xl.items.map(i => ({excel:i.n, qty:i.qty}));
   if (SYNC()) { setCola([...cola(), e]); subirCola(); }
@@ -511,7 +527,7 @@ function pintarRegistro(){
   const lista = log.filter(o => !filtro || o.platform === filtro).slice().reverse();
   h += lista.length ? '<ul class="lista">' + lista.map(o => {
     const nueva = !vistos.has(o.id) && vistos.size > 0; vistos.add(o.id);
-    const det = abierta === o.id ? `<div class="det">${(o.notes||[]).length ? `<span class="nota">${esc(o.notes.join(' · '))}</span>` : ''}${o.pendiente ? '<span class="chip warn">Por subir</span>' : ''}<div style="flex:1"></div>${o.pendiente ? '' : `<button class="btn small ghost" type="button" data-cr="${esc(o.id)}">Corregir</button>`}<button class="btn small ${porQuitar===o.id?'dark':'ghost'}" type="button" data-q="${esc(o.id)}">${porQuitar===o.id ? '¿Seguro? Toca otra vez para quitar' : 'Quitar del registro'}</button></div>` : '';
+    const det = abierta === o.id ? `<div class="det">${(o.notes||[]).length ? `<span class="nota">${esc(o.notes.join(' · '))}</span>` : ''}${o.pendiente ? '<span class="chip warn">Por subir</span>' : ''}<div style="flex:1"></div>${o.pendiente ? '' : `<button class="btn small ghost" type="button" data-ri="${esc(o.id)}">🖨️ Reimprimir</button><button class="btn small ghost" type="button" data-cr="${esc(o.id)}">Corregir</button>`}<button class="btn small ${porQuitar===o.id?'dark':'ghost'}" type="button" data-q="${esc(o.id)}">${porQuitar===o.id ? '¿Seguro? Toca otra vez para quitar' : 'Quitar del registro'}</button></div>` : '';
     return `<li class="fila ${nueva?'nueva':''}" style="--c:${PCOLOR[o.platform]||'var(--muted)'}"><button type="button" data-o="${esc(o.id)}" aria-expanded="${abierta===o.id}">
       <span class="hr num">${esc(o.time || '—')}</span>
       <span><span class="pl">${esc(o.platform)}</span><span class="id" style="display:block">#${esc(o.number)}${o.client ? ' · ' + esc(o.client) : ''}</span>${o.tarde ? `<span class="tarde" style="display:block">Registrado después${o.por ? ' · ' + esc(o.por) : ''}</span>` : ''}${o.corregido ? `<span class="tarde" style="display:block">Corregido por ${esc(o.corregido)}</span>` : ''}</span>
@@ -524,6 +540,10 @@ function pintarRegistro(){
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; pintarRegistro(); });
   el.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { abierta = abierta === b.dataset.o ? null : b.dataset.o; porQuitar = null; pintarRegistro(); });
   el.querySelectorAll('[data-cr]').forEach(b => b.onclick = () => abrirCorregir(b.dataset.cr));
+  el.querySelectorAll('[data-ri]').forEach(b => b.onclick = async () => {
+    try { const r = await sb('POST', 'rpc/delivery_reimprimir', '', {d:{id:b.dataset.ri}}); aviso(r.ok ? 'Se manda a imprimir otra vez (2 copias).' : 'No se pudo pedir la reimpresión.', !r.ok); }
+    catch(e) { aviso('Sin conexión: no se pudo reimprimir.', true); }
+  });
   el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (porQuitar !== b.dataset.q) { porQuitar = b.dataset.q; pintarRegistro(); } else { const id = b.dataset.q; conSupervisor('Quitar un pedido del registro', () => quitar(id)); } });
   const bm = $('btnModoReg'); if (bm) bm.onclick = abrirModoRegistro;
 }
@@ -910,6 +930,7 @@ function ponerCapturaLocal(v){
 /* ---------- Ajustes de supervisor ---------- */
 let supLista = null, tabletas = [], supEdit = null;
 const hace = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.round(m/60) + ' h' : 'hace ' + Math.round(m/1440) + ' d'; };
+window.imprentaResultado = (err) => { const m = $('imMsg'); if (m) m.textContent = err ? '⚠️ No respondió: ' + err : '✓ Salió el ticket'; aviso(err ? 'La impresora no respondió: ' + err : 'Ticket de prueba impreso.', !!err); };
 async function pintarAjustesSup(){
   const el = $('ajSup'), s = supVigente();
   if (!clave || !s) { el.innerHTML = ''; return; }
@@ -934,6 +955,13 @@ async function pintarAjustesSup(){
       <div style="min-width:0"><b>Modo de este equipo</b><div class="hint">${esAdmin() ? '🔑 Administrador: no lee pedidos ni reenvía avisos' : '🧾 Tableta de registro'}</div></div>
       <button class="btn small ghost" type="button" id="ajCambiarModo">Cambiar a ${esAdmin() ? 'tableta de registro' : 'administrador'}</button>
     </div>` : ''}
+    ${APP && window.Android.imprentaEstado && !esAdmin() ? (() => { let im = {}; try { im = JSON.parse(window.Android.imprentaEstado()); } catch(e) {}
+      return `<div class="card" style="display:grid;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><b>🖨️ Impresora de tickets</b><div class="hint">${im.madre ? 'Esta tableta imprime los tickets de todos los pedidos (2 copias: cocina y corte).' : 'Solo una tableta (la madre) imprime. Actívalo aquí si esta es la madre.'}</div></div>
+        <button class="sw" type="button" role="switch" id="swImprenta" aria-checked="${!!im.madre}" aria-label="Esta tableta imprime"></button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="hint" for="imIp">IP de la impresora</label><input id="imIp" value="${esc(im.ip || '192.168.100.59')}" inputmode="decimal" style="width:170px">
+        <button class="btn small ghost" type="button" id="imPrueba">Imprimir prueba</button><span class="hint" id="imMsg"></span></div>
+    </div>`; })() : ''}
     <div class="card" style="display:grid;gap:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><b>Captura de pedidos</b><div class="hint">Aplica a las 4 tabletas. Los avisos a Telegram siguen aunque esté apagada.</div></div><button class="sw" type="button" role="switch" id="swCaptura" aria-checked="${capturaOn}" aria-label="Captura de pedidos"></button></div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:10px"><div><b>Fotos de pedidos de delivery</b><div class="hint">Si está apagado, ya no se piden fotos en Telegram ni se avisa de pedidos sin foto.</div></div><button class="sw" type="button" role="switch" id="swFotos" aria-checked="${fotosOn}" aria-label="Fotos de pedidos de delivery"></button></div>
@@ -957,6 +985,20 @@ async function pintarAjustesSup(){
     $('ajustes').hidden = true;
     if (esAdmin()) { bloquear(); return; }
     sup = null; aviso('Saliste del modo supervisor.'); pintarConfirmar();
+  };
+  const sw = $('swImprenta');
+  if (sw) sw.onclick = () => {
+    let im = {}; try { im = JSON.parse(window.Android.imprentaEstado()); } catch(e) {}
+    window.Android.imprentaConfig(!im.madre, $('imIp').value.trim());
+    aviso(!im.madre ? 'Esta tableta imprime los tickets desde ahora.' : 'Esta tableta ya no imprime.');
+    pintarAjustesSup();
+  };
+  const ip = $('imIp'); if (ip) ip.onchange = () => { let im = {}; try { im = JSON.parse(window.Android.imprentaEstado()); } catch(e) {} if (im.madre) window.Android.imprentaConfig(true, ip.value.trim()); };
+  const ipr = $('imPrueba');
+  if (ipr) ipr.onclick = () => {
+    let im = {}; try { im = JSON.parse(window.Android.imprentaEstado()); } catch(e) {}
+    window.Android.imprentaConfig(!!im.madre, $('imIp').value.trim());
+    $('imMsg').textContent = 'Imprimiendo…'; window.Android.imprentaPrueba();
   };
   const cm = $('ajCambiarModo');
   if (cm) cm.onclick = () => {
