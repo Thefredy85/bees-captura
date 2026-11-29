@@ -111,7 +111,17 @@ public class CapturaService extends AccessibilityService {
                 if (codigo == null) return;
                 final String cod = codigo;
                 if (lecturaPendiente != null) h.removeCallbacks(lecturaPendiente);
-                lecturaPendiente = () -> { lecturaPendiente = null; if (!ocupado && !registrados.contains(cod)) { leidos.put(cod, System.currentTimeMillis()); capturaSilenciosa(); } };
+                lecturaPendiente = () -> {
+                    lecturaPendiente = null;
+                    if (ocupado || registrados.contains(cod)) return;
+                    AccessibilityNodeInfo r = getRootInActiveWindow();
+                    if (r == null) return;
+                    paquete = String.valueOf(r.getPackageName());
+                    if (!sigueEnDetalle(r)) return;   // el pedido ya se cerró (por ejemplo, se aceptó solo y volvió al tablero)
+                    List<String> l = new ArrayList<>(); recolectar(r, l);
+                    if (!cod.equals(codigoDe(String.join("\n", l)))) return;
+                    leidos.put(cod, System.currentTimeMillis()); capturaSilenciosa();
+                };
                 h.postDelayed(lecturaPendiente, 1800);
                 return;
             }
@@ -957,12 +967,14 @@ public class CapturaService extends AccessibilityService {
     /** Lee el texto de la pantalla, baja y vuelve a leer hasta que ya no cambie. */
     private void leerPorTexto(AccessibilityNodeInfo raiz, int paso) {
         // Desde el tablero: si el detalle ya no está abierto, no se lee ni se desliza nada más
-        if (deTablero && !sigueEnDetalle(raiz)) { terminarTexto(); return; }
+        if ((deTablero || silencioso) && !sigueEnDetalle(raiz)) { terminarTexto(); return; }
         List<String> lineas = new ArrayList<>();
         recolectar(raiz, lineas);
         String texto = String.join("\n", lineas);
         boolean repetida = !segmentos.isEmpty() && segmentos.get(segmentos.size() - 1).equals(texto);
         if (!repetida) segmentos.add(texto);
+        // Corte (historial / resumen de ventas): la venta del día está arriba; no se baja por todos los pedidos
+        if (paso == 0 && !deTablero && !autoDidi && esResumen(texto)) { terminarTexto(); return; }
 
         boolean bajo = false;
         if (repetida && !usarGesto && paso <= 1 && android.os.Build.VERSION.SDK_INT >= 24) {
@@ -996,7 +1008,7 @@ public class CapturaService extends AccessibilityService {
             });
             return;
         }
-        if (!TOTAL.matcher(texto).find()) enviarDiagnostico(texto);
+        if (!TOTAL.matcher(texto).find() && !silencioso && !esResumen(segmentos.isEmpty() ? "" : segmentos.get(0))) enviarDiagnostico(texto);
         if (deTablero) {
             // Se regresa arriba, se cierra el detalle y ya con el tablero a la vista se manda a registrar
             final String cod = codigoTablero, plat = plataforma;
@@ -1009,9 +1021,11 @@ public class CapturaService extends AccessibilityService {
             return;
         }
         if (silencioso) {
+            final boolean completo = LINEA_PRODUCTO.matcher(texto).find() && TOTAL.matcher(texto).find();
             regresarArriba(() -> {
                 silencioso = false;
-                if (LINEA_PRODUCTO.matcher(texto).find()) avisarDetectado(texto, plataforma);
+                if (completo) avisarDetectado(texto, plataforma);
+                else { String c = codigoDe(texto); if (c != null) leidos.remove(c); }   // no se completó: se podrá leer otra vez
                 fin();
             });
             return;
