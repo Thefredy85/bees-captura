@@ -132,6 +132,7 @@ final class Imprenta {
                 o.flush();
             }
             Thread.sleep(400);
+            for (Bitmap b : tickets) if (b != null && !b.isRecycled()) b.recycle();
         }
     }
 
@@ -167,7 +168,7 @@ final class Imprenta {
     private static final int M = 10, MD = 54;   // márgenes izquierdo y derecho: la impresora no alcanza a imprimir el borde derecho
 
     private static Bitmap dibujar(JSONObject p, String copia) throws Exception {
-        Bitmap b = Bitmap.createBitmap(ANCHO, 3200, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(ANCHO, 2400, Bitmap.Config.RGB_565);   // RGB_565: la mitad de memoria que ARGB
         Canvas c = new Canvas(b);
         c.drawColor(Color.WHITE);
         Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -270,7 +271,9 @@ final class Imprenta {
         if (n40 > 0) y = centrado(c, "(" + n40 + " de 40 cm)", texto(NEGRITA, 26, Color.BLACK), y);
         y = centrado(c, "Bee's Pizza Sullivan", texto(MONO, 22, Color.BLACK), y + 4);
         y += 20;
-        return Bitmap.createBitmap(b, 0, 0, ANCHO, Math.min(y, b.getHeight()));
+        Bitmap fin = Bitmap.createBitmap(b, 0, 0, ANCHO, Math.min(y, b.getHeight()));
+        if (fin != b) b.recycle();
+        return fin;
     }
 
     /** Texto de un campo; vacío si no viene o viene como null (optString devolvería la palabra «null»). */

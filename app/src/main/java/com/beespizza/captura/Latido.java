@@ -24,6 +24,9 @@ import java.net.URL;
  * La respuesta trae los ajustes compartidos, como el interruptor de captura.
  */
 final class Latido {
+    /** Ya llegó del servidor la lista de pedidos registrados (sin ella el automático no toca nada, para no duplicar). */
+    static volatile boolean codigosListos = false;
+
 
     private static final String RPC = "https://iwjhmdeffwhqxmcivfso.supabase.co/rest/v1/rpc/delivery_latido";
     private static final long CADA_MS = 60 * 1000;
@@ -162,7 +165,7 @@ final class Latido {
                 if (r.has("auto_hasta")) prefs(c).edit().putLong("auto_hasta", r.optLong("auto_hasta", 0)).apply();
                 // Pedidos ya registrados (de cualquier tableta): así no se vuelven a leer aunque Bee's esté cerrada
                 org.json.JSONArray cods = r.optJSONArray("codigos");
-                if (cods != null) for (int i = 0; i < cods.length(); i++) CapturaService.registrados.add(cods.optString(i));
+                if (cods != null) { for (int i = 0; i < cods.length(); i++) CapturaService.registrados.add(cods.optString(i)); codigosListos = true; }
             } catch (Exception ignored) {
             } finally { if (con != null) con.disconnect(); }
         }).start();

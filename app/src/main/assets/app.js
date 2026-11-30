@@ -1153,8 +1153,11 @@ window.cargarCaptura = async (t, plataforma, met) => {
   if (nada) {
     if (SYNC()) sb('POST', 'delivery_lecturas', '', {plat: plataformaHint || null, tableta: plataformaHint || null, metodo: metodo || null,
       motivo: 'nada detectado', version: 'web', texto: texto.slice(0, 12000)}).catch(() => {});
-    order = null; estadoConf = 'vacio'; ir('vConfirmar');
-    $('modalCaja').innerHTML = `<h2>No se ha detectado pedido o corte</h2>
+    order = null; estadoConf = 'vacio';
+    // En la tableta: no se queda Bee's encima; regresa a la app de pedidos con «Todo en orden, nada por aquí»
+    if (APP && window.Android.volver) { aviso('Todo en orden, nada por aquí.'); window.Android.volver(); return; }
+    ir('vConfirmar');
+    $('modalCaja').innerHTML = `<h2>Todo en orden, nada por aquí</h2>
       <p class="hint" style="margin:0">Abre el pedido completo (con sus productos y el total) o el historial de ventas del día, y vuelve a tocar el hexágono.</p>
       <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap">${APP ? `<button class="btn primary" type="button" id="ndVolver">Volver a ${esc(plataformaHint || 'la app')}</button>` : ''}<button class="bt lt" type="button" id="ndCerrar">Cerrar</button></div>`;
     $('modal').hidden = false;
@@ -1195,7 +1198,7 @@ window.pedidoDetectado = async (t, plataforma, lanzada) => {
   const completo = order && order.platform && order.number && order.products.length && order.total != null
     && !order.numDudoso && !order.mixedNumbers && (!order.expected || order.readQty === order.expected);
   // En automático, si no se puede registrar solo, avisa por Telegram para registrarlo a mano
-  const fallo = (motivo) => { if (autoOn && Date.now() < autoHasta && APP && window.Android.avisoFallo) { try { window.Android.avisoFallo(plataformaHint || (order && order.platform) || '', String((order && order.number) || ''), motivo); } catch(e) {} } };
+  const fallo = (motivo) => { if (autoOn && Date.now() < autoHasta && !modoReg && APP && window.Android.avisoFallo) { try { window.Android.avisoFallo(plataformaHint || (order && order.platform) || '', String((order && order.number) || ''), motivo); } catch(e) {} } };
   if (!completo) { fallo('la lectura salió incompleta'); return descartar(); }  // no molesta; queda el botón
   if (buscarDup(dayOf()).igual) return descartar();  // ya está en el registro
   const limpio = !excelLines(order).pending && !order.alerts.length && !buscarDup(dayOf()).otros.length && !modoReg;

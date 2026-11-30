@@ -78,6 +78,7 @@ public class AvisosService extends NotificationListenerService {
                 vistos.put(firma, ahora);
             }
             enviar(plat, nuevo ? "nuevo" : "aviso", titulo, cuerpo);
+            if (nuevo) CapturaService.avisoNuevo(plat);   // el automático va por el pedido en cuanto aparece
         } catch (Exception ignored) { }
     }
 

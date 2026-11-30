@@ -46,7 +46,11 @@ final class Abeja extends View {
      * Vuela del punto (desdeX, desdeY) al (hastaX, hastaY) en pantalla; al llegar corre «llego».
      * Si no se puede mostrar, corre «llego» de una vez.
      */
+    private static volatile boolean volando = false;
+
     static void volar(Context c, WindowManager wm, int desdeX, int desdeY, int hastaX, int hastaY, Runnable llego) {
+        // Si ya hay una abejita volando (varios pedidos seguidos), solo se muestra la tarjeta: no se acumulan animaciones
+        if (volando) { if (llego != null) llego.run(); return; }
         float dd = c.getResources().getDisplayMetrics().density;
         float dx = hastaX - desdeX, dy = hastaY - desdeY;
         // Una curva con un par de vueltas: sube, da un rizo y baja a la tarjeta
@@ -59,16 +63,25 @@ final class Abeja extends View {
                 {hastaX + 25 * dd, hastaY - 40 * dd},
                 {hastaX, hastaY},
         };
+        // La ventana cubre solo la zona del vuelo (más un margen), no toda la pantalla: se redibuja mucho menos
+        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (float[] q : r) { minX = Math.min(minX, q[0]); minY = Math.min(minY, q[1]); maxX = Math.max(maxX, q[0]); maxY = Math.max(maxY, q[1]); }
+        int pad = Math.round(50 * dd);
+        int ox = Math.max(0, Math.round(minX) - pad), oy = Math.max(0, Math.round(minY) - pad);
+        int w = Math.round(maxX - minX) + 2 * pad + Math.round(120 * dd), hgt = Math.round(maxY - minY) + 2 * pad;
+        for (float[] q : r) { q[0] -= ox; q[1] -= oy; }
         Abeja a = new Abeja(c, wm, r);
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, hgt,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = ox; lp.y = oy;
         try {
             wm.addView(a, lp);
+            volando = true;
+            a.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         } catch (Exception e) {
             if (llego != null) llego.run();
             return;
@@ -88,8 +101,9 @@ final class Abeja extends View {
             x = q[0];
             y = q[1];
             long ahora = System.currentTimeMillis();
-            if (puntos.isEmpty() || ahora - (long) puntos.get(puntos.size() - 1)[2] > 45)
+            if (puntos.isEmpty() || ahora - (long) puntos.get(puntos.size() - 1)[2] > 60)
                 puntos.add(new float[]{x, y + 6 * d, ahora});
+            while (!puntos.isEmpty() && ahora - (long) puntos.get(0)[2] > 1200) puntos.remove(0);
             invalidate();
         });
         vuelo.addListener(new AnimatorListenerAdapter() {
@@ -118,7 +132,7 @@ final class Abeja extends View {
         salida.setInterpolator(new AccelerateInterpolator());
         salida.addUpdateListener(va -> {
             float t = (float) va.getAnimatedValue();
-            x = x0 + (w - x0 + 60 * d) * t;
+            x = x0 + (w - x0 + 40 * d) * t;
             y = y0 - 60 * d * t;
             setAlpha(1f - t * 0.6f);
             invalidate();
@@ -130,6 +144,7 @@ final class Abeja extends View {
     }
 
     private void quitar() {
+        volando = false;
         Object alas = getTag();
         if (alas instanceof ValueAnimator) ((ValueAnimator) alas).cancel();
         try { wm.removeView(this); } catch (Exception ignored) { }

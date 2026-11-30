@@ -66,6 +66,8 @@ public class CapturaService extends AccessibilityService {
         if (Latido.capturaActiva(this)) mostrarBurbuja();
         Latido.iniciar(this);
         Imprenta.iniciar(this);
+        h.removeCallbacks(vigilancia);
+        h.postDelayed(vigilancia, 15000);
     }
 
     /** Un supervisor activó o desactivó la captura en todas las tabletas. */
@@ -78,8 +80,15 @@ public class CapturaService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent event) {
         try {
             // Detección de pedidos nuevos: solo lee lo que ya está en pantalla (no baja ni toca nada)
-            if (event == null || ocupado) return;
+            if (event == null) return;
             int t = event.getEventType();
+            // ¿Alguien está usando la tableta? (toques o desplazamientos que no hizo la app)
+            if (t == AccessibilityEvent.TYPE_VIEW_CLICKED || t == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
+                long ah = System.currentTimeMillis();
+                if (!ocupado && ah - accionPropiaT > 2500) ultimaInteraccion = ah;
+                return;
+            }
+            if (ocupado) return;
             if (t != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && t != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
             String plat = plataformaDe(String.valueOf(event.getPackageName()));
             if (!plat.isEmpty()) Latido.recordarPaquete(this, String.valueOf(event.getPackageName()));
@@ -257,9 +266,98 @@ public class CapturaService extends AccessibilityService {
         return t == null ? "" : t.toString();
     }
 
+    /** Último toque de una persona (no de la app) y última acción hecha por la app. */
+    private long ultimaInteraccion = 0, accionPropiaT = 0;
+    private boolean alguienUsando() { return System.currentTimeMillis() - ultimaInteraccion < 45000; }
+
+    /** Revisión periódica (cada 15 s) con el automático: aunque la pantalla no cambie, busca pedidos sin registrar. */
+    private final Runnable vigilancia = new Runnable() {
+        @Override public void run() {
+            try {
+                boolean auto = Latido.autoActivo(CapturaService.this) && !Latido.esAdmin(CapturaService.this);
+                // Con el automático, la pantalla no se apaga (si se apaga no se pueden leer ni tocar los pedidos)
+                if (burbuja != null && burbuja.getKeepScreenOn() != auto) burbuja.setKeepScreenOn(auto);
+                if (auto && !ocupado && !alguienUsando()) revisarTablero();
+                podar();
+            } catch (Exception ignored) { }
+            h.postDelayed(this, 15000);
+        }
+    };
+
+    /** Limpia las listas de memoria para que no crezcan durante el turno. */
+    private void podar() {
+        long ahora = System.currentTimeMillis();
+        synchronized (leidos) { leidos.values().removeIf(v -> ahora - v > 12 * 3600 * 1000L); }
+        avisadosYa.values().removeIf(v -> ahora - v > 3600 * 1000L);
+        esperarHasta.values().removeIf(v -> ahora - v > 3600 * 1000L);
+        preguntados.values().removeIf(v -> ahora - v > 3600 * 1000L);
+        if (intentos.size() > 300) intentos.clear();
+        if (conocidos.size() > 300) conocidos.clear();
+    }
+
+    /** Llegó la notificación de un pedido nuevo: se revisa el tablero varias veces hasta que el pedido aparezca aceptado. */
+    static void avisoNuevo(String plat) {
+        CapturaService s = instancia;
+        if (s == null) return;
+        s.h.post(() -> s.pedidoNuevo(plat));
+    }
+
+    private void pedidoNuevo(String plat) {
+        if (!Latido.autoActivo(this) || Latido.esAdmin(this) || !Latido.capturaActiva(this)) return;
+        if (alguienUsando()) {
+            // Alguien está usando la tableta: no se le cambia la pantalla; se registra cuando la deje
+            if (burbuja != null && globo() != null) globo().aviso(plat, "Nuevo pedido", "Lo registro cuando dejes la tableta", lp.x, lp.y, burbuja.getWidth());
+        } else {
+            // Si la tableta está en otra app (por ejemplo Bee's), se regresa a la app de pedidos
+            AccessibilityNodeInfo r = getRootInActiveWindow();
+            String enFrente = r == null ? "" : String.valueOf(r.getPackageName());
+            if (!plat.equals(plataformaDe(enFrente))) {
+                String pkg = Latido.prefs(this).getString("app_pkg", "");
+                Intent i = pkg.isEmpty() ? null : getPackageManager().getLaunchIntentForPackage(pkg);
+                if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); accionPropiaT = System.currentTimeMillis(); try { startActivity(i); } catch (Exception ignored) { } }
+            }
+        }
+        // Revisa a los 6, 12, 25, 45, 90 y 150 s (Uber acepta solo a los ~5 s; DiDi y Rappi pueden tardar)
+        for (long ms : new long[]{6000, 12000, 25000, 45000, 90000, 150000}) {
+            final boolean refrescar = "Rappi".equals(plat) && (ms == 12000 || ms == 45000 || ms == 90000);
+            h.postDelayed(() -> {
+                if (ocupado || alguienUsando()) return;
+                if (refrescar) refrescarLista();
+                h.postDelayed(this::revisarTablero, refrescar ? 2500 : 0);
+            }, ms);
+        }
+    }
+
+    /** Desliza hacia abajo en la lista (como jalar para actualizar) para que aparezcan los pedidos nuevos. Solo en el tablero. */
+    private void refrescarLista() {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r == null || android.os.Build.VERSION.SDK_INT < 24) return;
+        List<String> l = new ArrayList<>(); recolectar(r, l);
+        String t = String.join("\n", l);
+        if (DETALLE.matcher(t).find() || TOTAL.matcher(t).find() || LINEA_PRODUCTO.matcher(t).find()) return;   // hay un pedido abierto
+        Rect p = new Rect(); r.getBoundsInScreen(p);
+        android.graphics.Path path = new android.graphics.Path();
+        int x = p.left + p.width() / 3;
+        path.moveTo(x, p.top + p.height() * 0.30f);
+        path.lineTo(x, p.top + p.height() * 0.75f);
+        accionPropiaT = System.currentTimeMillis();
+        dispatchGesture(new android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 450)).build(), null, null);
+    }
+
+    private boolean forzado = false;
+
+    /** Hexágono tocado en el tablero: si hay un pedido aceptado sin registrar, lo abre y lo registra. */
+    private boolean tableroForzado() {
+        if (!Latido.codigosListos) return false;
+        forzado = true;
+        try { revisarTablero(); } finally { forzado = false; }
+        return ocupado;   // si empezó a leer un pedido, ya hay algo que hacer
+    }
+
     private void revisarTablero() {
         try {
-            if (ocupado || !Latido.autoActivo(this) || Latido.esAdmin(this) || !Latido.capturaActiva(this)) return;
+            if (ocupado || (!forzado && !Latido.autoActivo(this)) || Latido.esAdmin(this) || !Latido.capturaActiva(this)) return;
             AccessibilityNodeInfo raiz = getRootInActiveWindow();
             if (raiz == null) return;
             String pkg = String.valueOf(raiz.getPackageName());
@@ -277,8 +375,8 @@ public class CapturaService extends AccessibilityService {
             Rect pantalla = new Rect();
             raiz.getBoundsInScreen(pantalla);
             Collections.sort(todos, (a, b) -> Integer.compare(a.r.top, b.r.top));
-            long hasta = Latido.prefs(this).getLong("auto_hasta", 0);
-            boolean primera = hasta != baseAuto;
+            // Sin la lista de pedidos ya registrados (del servidor) no se toca nada, para no duplicar
+            if (!Latido.codigosListos) return;
             java.util.Set<String> vistos = new java.util.HashSet<>();
             Nodo elegido = null;
             long ahora = System.currentTimeMillis();
@@ -289,7 +387,6 @@ public class CapturaService extends AccessibilityService {
                 List<String> l = new ArrayList<>();
                 if (tarjeta != null) recolectar(tarjeta, l);
                 boolean pendiente = PENDIENTE.matcher(String.join("\n", l)).find();
-                if (primera) { if (!pendiente) conocidos.add(cod); continue; }   // lo que ya estaba al prender el automático no se toca
                 if (pendiente || conocidos.contains(cod) || registrados.contains(cod)) continue;
                 Integer n = intentos.get(cod);
                 if (n != null && n >= 2) continue;
@@ -297,7 +394,6 @@ public class CapturaService extends AccessibilityService {
                 if (espera != null && ahora < espera) continue;
                 if (elegido == null) elegido = x;
             }
-            if (primera) { baseAuto = hasta; return; }
             if (elegido != null) abrirDesdeTablero(elegido, plat, pkg, pantalla);
         } catch (Exception ignored) { }
     }
@@ -340,8 +436,7 @@ public class CapturaService extends AccessibilityService {
             return;
         }
         Collections.sort(nums, (a, b) -> Integer.compare(a.r.top, b.r.top));
-        long hasta = Latido.prefs(this).getLong("auto_hasta", 0);
-        boolean primera = hasta != baseDidi;
+        if (!Latido.codigosListos) return;
         long ahora = System.currentTimeMillis();
         Nodo elegido = null;
         Rect zonaElegida = null;
@@ -355,7 +450,6 @@ public class CapturaService extends AccessibilityService {
             for (Nodo y : todos) if (zona.contains(y.r.centerX(), y.r.centerY())) t.append(y.s).append('\n');
             boolean activo = ACTIVO.matcher(t).find() && !NO_ACTIVO.matcher(t).find();
             String k = "DiDi#" + cod;
-            if (primera) { if (activo) conocidos.add(k); continue; }   // lo que ya estaba al prender el automático no se toca
             if (!activo || conocidos.contains(k) || registrados.contains(cod)) continue;
             Integer n = intentos.get(k);
             if (n != null && n >= 2) continue;
@@ -363,7 +457,6 @@ public class CapturaService extends AccessibilityService {
             if (espera != null && ahora < espera) continue;
             if (elegido == null) { elegido = x; zonaElegida = zona; }
         }
-        if (primera) { baseDidi = hasta; return; }
         if (elegido == null) return;
         // Sin permiso de captura (Android 8 a 10) no se puede leer la imagen: se avisa en lugar de abrir el pedido
         if (Build.VERSION.SDK_INT < 30 && ProyeccionService.proyeccion == null) {
@@ -422,6 +515,7 @@ public class CapturaService extends AccessibilityService {
     }
 
     private boolean tocar(int x, int y) {
+        accionPropiaT = System.currentTimeMillis();
         if (Build.VERSION.SDK_INT < 24) return false;
         android.graphics.Path p = new android.graphics.Path();
         p.moveTo(x, y);
@@ -628,6 +722,10 @@ public class CapturaService extends AccessibilityService {
     /** Si la pantalla de Bee's está abierta, la pregunta ahí; si no, manda una notificación. */
     private void avisarDetectado(String texto, String plat) {
         MainActivity m = MainActivity.activa;
+        if (Latido.autoActivo(this) && alguienUsando() && !deTablero && !autoDidi) {
+            // Alguien está revisando la tableta: no se abre Bee's de golpe, se pregunta con el globito
+            if (preguntarRegistro(texto, plat)) return;
+        }
         if (!Latido.autoActivo(this)) {
             // Sin automático: globito junto al hexágono («Nuevo pedido detectado · ¿Registrar?»); si no se puede, notificación
             if (preguntarRegistro(texto, plat)) return;
@@ -794,9 +892,28 @@ public class CapturaService extends AccessibilityService {
         preguntados.put(k, System.currentTimeMillis());
         final String pkg = paquete;
         h.post(() -> globo().preguntar(plat, cod, lp.x, lp.y, burbuja.getWidth(),
-                () -> { paquete = pkg; abrirConfirmacion(texto, plat, "texto"); },
+                () -> { paquete = pkg; if (Latido.autoActivo(this)) registrarAhora(texto, plat); else abrirConfirmacion(texto, plat, "texto"); },
                 null));
         return true;
+    }
+
+    /** Registrar sin pasar por la pantalla de confirmar (Bee's lo registra y regresa sola a la app de pedidos). */
+    private void registrarAhora(String texto, String plat) {
+        MainActivity m = MainActivity.activa;
+        if (m != null) { m.pedidoDetectado(texto, plat); return; }
+        Intent a = new Intent(this, MainActivity.class);
+        a.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        a.putExtra("texto", texto); a.putExtra("plataforma", plat); a.putExtra("metodo", "detectado");
+        a.putExtra("paquete", paquete); a.putExtra("detectado", true);
+        startActivity(a);
+    }
+
+    /** «Todo en orden, nada por aquí»: el hexágono no encontró pedido ni corte. No abre Bee's. */
+    private void todoEnOrden(String plat) {
+        h.post(() -> {
+            if (burbuja != null && globo() != null) globo().aviso(plat, "✓ Todo en orden", "Nada por aquí: no hay pedido ni corte en esta pantalla", lp.x, lp.y, burbuja.getWidth());
+            else aviso("Todo en orden, nada por aquí.");
+        });
     }
 
     private void aviso(String m) {
@@ -805,6 +922,7 @@ public class CapturaService extends AccessibilityService {
 
     private void fin() {
         ocupado = false;
+        accionPropiaT = System.currentTimeMillis();
         estadoBurbuja("Capturar");
         if (burbuja != null) burbuja.setVisibility(View.VISIBLE);
     }
@@ -1046,6 +1164,11 @@ public class CapturaService extends AccessibilityService {
             // Pedido o resumen de ventas del día (historial): se manda el texto tal cual, sin pasar por la imagen
             if (LINEA_PRODUCTO.matcher(texto).find() || esResumen(texto)) {
                 abrirConfirmacion(texto, plataforma, "texto");
+            } else if (!"DiDi".equals(plataforma) && texto.split("\n").length >= 4) {
+                // La app sí deja leer su texto y no hay pedido ni corte: si en el tablero hay pedidos sin registrar
+                // se registra el primero; si no, «Todo en orden»
+                fin();
+                if (!tableroForzado()) todoEnOrden(plataforma);
             } else {
                 // La app no deja leer su texto: usamos la imagen de la pantalla
                 leerPorImagen();
@@ -1178,9 +1301,9 @@ public class CapturaService extends AccessibilityService {
         final String texto = String.join("\n---\n", segmentos);
         regresarArriba(() -> {
             if (autoDidi) { finDidi(texto); return; }
-            if (texto.trim().isEmpty()) {
-                aviso("No encontré texto en la pantalla.");
+            if (!LINEA_PRODUCTO.matcher(texto).find() && !esResumen(texto)) {
                 fin();
+                todoEnOrden(plataforma);
             } else {
                 abrirConfirmacion(texto, plataforma, "imagen");
             }
