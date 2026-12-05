@@ -68,6 +68,15 @@ public class CapturaService extends AccessibilityService {
         Imprenta.iniciar(this);
         h.removeCallbacks(vigilancia);
         h.postDelayed(vigilancia, 15000);
+        // Bee's se deja abierta por detrás (sin mostrarse) para que registre sin tener que aparecer
+        h.postDelayed(() -> {
+            if (MainActivity.activa == null && !Latido.esAdmin(this)) {
+                Intent a = new Intent(this, MainActivity.class);
+                a.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                a.putExtra("fondo", true);
+                try { startActivity(a); } catch (Exception ignored) { }
+            }
+        }, 3000);
     }
 
     /** Un supervisor activó o desactivó la captura en todas las tabletas. */
@@ -409,17 +418,62 @@ public class CapturaService extends AccessibilityService {
     private long baseDidi = -1, diagDidiT = 0;
     private static final Pattern DIDI_PENDIENTE = Pattern.compile("(?im)(nuevo pedido|^\\s*aceptar\\s*$|^\\s*ver\\s*$|rechazar)");
 
+    private long didiOcrT = 0;
+    private boolean didiOcrCorriendo = false;
+
     private void revisarDidi(AccessibilityNodeInfo raiz, String pkg) {
         List<Nodo> todos = new ArrayList<>();
         nodosConTexto(raiz, todos);
+        Rect pant = new Rect();
+        raiz.getBoundsInScreen(pant);
+        if (todos.size() < 3) {
+            // DiDi no deja leer su texto en esta pantalla: se lee la imagen (como hace el hexágono), cada 15 s como máximo
+            long ah = System.currentTimeMillis();
+            if (didiOcrCorriendo || ah - didiOcrT < 14000) return;
+            if (Build.VERSION.SDK_INT < 30 && ProyeccionService.proyeccion == null) {
+                if (ah - diagDidiT > 60 * 60 * 1000) { diagDidiT = ah; avisarFallo(this, "DiDi", "", "falta el permiso de captura de pantalla: toca el hexágono una vez y acéptalo"); }
+                return;
+            }
+            didiOcrT = ah;
+            didiOcrCorriendo = true;
+            tomarImagen(bmp -> {
+                if (bmp == null) { didiOcrCorriendo = false; return; }
+                leerLineas(bmp, lineas -> {
+                    didiOcrCorriendo = false;
+                    if (ocupado) return;
+                    AccessibilityNodeInfo r = getRootInActiveWindow();
+                    if (r == null || !pkg.equals(String.valueOf(r.getPackageName()))) return;
+                    analizarDidi(lineas, pant, pkg);
+                });
+            });
+            return;
+        }
+        analizarDidi(todos, pant, pkg);
+    }
+
+    /** Renglones de la imagen con su posición en pantalla (para encontrar y tocar las tarjetas #N de DiDi). */
+    private void leerLineas(Bitmap bmp, Consumer<List<Nodo>> listo) {
+        if (lectorImagen == null) lectorImagen = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        lectorImagen.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener(t -> {
+                    List<Nodo> out = new ArrayList<>();
+                    for (Text.TextBlock b : t.getTextBlocks()) for (Text.Line l : b.getLines()) {
+                        Rect r = l.getBoundingBox();
+                        if (r != null) out.add(new Nodo(null, l.getText().trim(), r));
+                    }
+                    bmp.recycle();
+                    listo.accept(out);
+                })
+                .addOnFailureListener(e -> { bmp.recycle(); listo.accept(new ArrayList<>()); });
+    }
+
+    private void analizarDidi(List<Nodo> todos, Rect pant, String pkg) {
         StringBuilder sb = new StringBuilder();
         for (Nodo x : todos) sb.append(x.s).append('\n');
         String todo = sb.toString();
         // Solo en «En curso»: nunca en el historial ni con la ventana de pedido nuevo encima
         if (Pattern.compile("(?i)historial|imprimir recibo|resumen de ventas").matcher(todo).find()) return;
         if (DIDI_PENDIENTE.matcher(todo).find()) return;
-        Rect pant = new Rect();
-        raiz.getBoundsInScreen(pant);
         int corte = pant.left + Math.round(Math.max(1, pant.width()) * 0.40f);
         List<Nodo> nums = new ArrayList<>();
         for (Nodo x : todos) if (x.r.centerX() < corte && NUM_TARJETA.matcher(x.s).matches()) nums.add(x);
@@ -448,7 +502,8 @@ public class CapturaService extends AccessibilityService {
             Rect zona = new Rect(Math.max(pant.left, x.r.left - Math.round(pant.width() * 0.05f)), top, corte, bottom);
             StringBuilder t = new StringBuilder();
             for (Nodo y : todos) if (zona.contains(y.r.centerX(), y.r.centerY())) t.append(y.s).append('\n');
-            boolean activo = ACTIVO.matcher(t).find() && !NO_ACTIVO.matcher(t).find();
+            // En «En curso» todas las tarjetas son pedidos aceptados; solo se descartan los cancelados o en reembolso
+            boolean activo = (ACTIVO.matcher(t).find() || x.n == null) && !NO_ACTIVO.matcher(t).find();
             String k = "DiDi#" + cod;
             if (!activo || conocidos.contains(k) || registrados.contains(cod)) continue;
             Integer n = intentos.get(k);
@@ -722,25 +777,12 @@ public class CapturaService extends AccessibilityService {
     /** Si la pantalla de Bee's está abierta, la pregunta ahí; si no, manda una notificación. */
     private void avisarDetectado(String texto, String plat) {
         MainActivity m = MainActivity.activa;
-        if (Latido.autoActivo(this) && alguienUsando() && !deTablero && !autoDidi) {
-            // Alguien está revisando la tableta: no se abre Bee's de golpe, se pregunta con el globito
-            if (preguntarRegistro(texto, plat)) return;
-        }
         if (!Latido.autoActivo(this)) {
             // Sin automático: globito junto al hexágono («Nuevo pedido detectado · ¿Registrar?»); si no se puede, notificación
             if (preguntarRegistro(texto, plat)) return;
-        } else if (m != null) {
-            m.pedidoDetectado(texto, plat);
-            return;
         } else {
-            Intent a = new Intent(this, MainActivity.class);
-            a.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            a.putExtra("texto", texto);
-            a.putExtra("plataforma", plat);
-            a.putExtra("metodo", "detectado");
-            a.putExtra("paquete", paquete);
-            a.putExtra("detectado", true);
-            startActivity(a);
+            // Automático: se registra por detrás, sin abrir Bee's; solo sale el aviso «✓ Registrado»
+            registrarEnFondo(texto, plat, false);
             return;
         }
         android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -898,14 +940,27 @@ public class CapturaService extends AccessibilityService {
     }
 
     /** Registrar sin pasar por la pantalla de confirmar (Bee's lo registra y regresa sola a la app de pedidos). */
-    private void registrarAhora(String texto, String plat) {
+    private void registrarAhora(String texto, String plat) { registrarEnFondo(texto, plat, true); }
+
+    /**
+     * Manda a registrar sin traer Bee's al frente. «forzar»: lo pidió una persona (botón Registrar del globito),
+     * así que se registra aunque tenga algo por revisar. Si Bee's no está abierta, se abre por detrás (fondo).
+     */
+    private void registrarEnFondo(String texto, String plat, boolean forzar) {
         MainActivity m = MainActivity.activa;
-        if (m != null) { m.pedidoDetectado(texto, plat); return; }
+        if (m != null) { m.pedidoDetectado(texto, plat, forzar); return; }
         Intent a = new Intent(this, MainActivity.class);
-        a.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        a.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         a.putExtra("texto", texto); a.putExtra("plataforma", plat); a.putExtra("metodo", "detectado");
-        a.putExtra("paquete", paquete); a.putExtra("detectado", true);
+        a.putExtra("paquete", paquete); a.putExtra("detectado", true); a.putExtra("fondo", true); a.putExtra("forzar", forzar);
         startActivity(a);
+    }
+
+    /** Bee's dice que el pedido ya estaba registrado: solo el aviso corto, sin abrir nada. */
+    static void avisoYaRegistrado(String plat, String cod) {
+        CapturaService s = instancia;
+        if (s == null) return;
+        s.h.post(() -> { s.avisadosYa.remove(cod); s.registrados.add(cod); s.yaRegistrado(plat, cod); });
     }
 
     /** «Todo en orden, nada por aquí»: el hexágono no encontró pedido ni corte. No abre Bee's. */
@@ -1317,7 +1372,7 @@ public class CapturaService extends AccessibilityService {
 
     private static final Pattern RES_UBER = Pattern.compile("(?is)(?=.*historial de pedidos)(?=.*\\bventas\\b)(?=.*\\bpedidos\\b)(?=.*(entrega en curso|completado|entregado|calificaci)).*");
     private static final Pattern RES_RAPPI = Pattern.compile("(?is)(?=.*resumen de ventas)(?=.*total con descuentos).*");
-    private static final Pattern RES_DIDI = Pattern.compile("(?is)(?=.*historial)(?=.*\\bventas\\b)(?=.*(ganancias estimadas|n[uú]mero de recolec|pedido aceptado)).*");
+    private static final Pattern RES_DIDI = Pattern.compile("(?is)(?=.*historial)(?=.*\\bventas\\b)(?=.*(ganancias\\s+estimadas|n[uú]mero\\s+de\\s+recolec|pedido\\s+aceptado|pedidos\\s*\\d+\\s*ventas|ventas\\s*mx\\$)).*");
     private static final Pattern RES_RESV = Pattern.compile("(?is)(?=.*historial de pedidos)(?=.*(pago pendiente|pedidos completados))(?=.*id de pedido).*");
     private static final Pattern MONTOS = Pattern.compile("(?i)(\\$|mx\\$|mxn|mex\\$)\\s?[\\d,]+(\\.\\d{1,2})?|\\b\\d{1,2}/\\d{1,2}/\\d{4}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2} (de )?[a-z]{3}\\.? \\d{4}\\b");
     private final java.util.Map<String, String> firmaResumen = new java.util.HashMap<>();

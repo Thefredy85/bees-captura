@@ -1183,13 +1183,14 @@ function avisarRegistrados(){
   try { window.Android.ponerRegistrados(JSON.stringify([...new Set(getLog(hoy()).map(o => String(o.number || '')).filter(Boolean))])); } catch(e) {}
 }
 function avisarAuto(){ if (APP && window.Android.ponerAuto) { try { window.Android.ponerAuto(autoOn ? autoHasta : 0); } catch(e) {} } }
-window.pedidoDetectado = async (t, plataforma, lanzada) => {
+window.pedidoDetectado = async (t, plataforma, lanzada, forzar) => {
+  // «forzar»: una persona tocó «Registrar» en el globito; se registra por detrás aunque tenga algo por revisar
   // «lanzada»: Bee's se abrió solo para registrar en automático; si no registra, regresa a la app de pedidos
   const regresar = () => { if (lanzada && APP && window.Android.volver) { try { window.Android.volver(); } catch(e) {} } };
   if (!SYNC()) return regresar();
   await refrescar(dayOf());
   // Si en Confirmar quedó otro pedido a medias: en automático (o si es el mismo) se sigue; si no, no se pisa
-  if (estadoConf === 'pedido' && order && !(autoOn && Date.now() < autoHasta) && !lanzada) return regresar();
+  if (estadoConf === 'pedido' && order && !(autoOn && Date.now() < autoHasta) && !lanzada && !forzar) return regresar();
   // Si al final no se usa la lectura, la pantalla regresa exactamente a como estaba
   const antes = {texto, order, resumen, estadoConf, plataformaHint, metodo, fechaOk, verInfo, ultimoId};
   const descartar = () => { ({texto, order, resumen, estadoConf, plataformaHint, metodo, fechaOk, verInfo, ultimoId} = antes); regresar(); };
@@ -1200,9 +1201,12 @@ window.pedidoDetectado = async (t, plataforma, lanzada) => {
   // En automático, si no se puede registrar solo, avisa por Telegram para registrarlo a mano
   const fallo = (motivo) => { if (autoOn && Date.now() < autoHasta && !modoReg && APP && window.Android.avisoFallo) { try { window.Android.avisoFallo(plataformaHint || (order && order.platform) || '', String((order && order.number) || ''), motivo); } catch(e) {} } };
   if (!completo) { fallo('la lectura salió incompleta'); return descartar(); }  // no molesta; queda el botón
-  if (buscarDup(dayOf()).igual) return descartar();  // ya está en el registro
+  if (buscarDup(dayOf()).igual) {   // ya está en el registro: solo el aviso corto junto al hexágono
+    if (APP && window.Android.yaRegistrado) { try { window.Android.yaRegistrado(plataformaHint || order.platform || '', String(order.number)); } catch(e) {} }
+    return descartar();
+  }
   const limpio = !excelLines(order).pending && !order.alerts.length && !buscarDup(dayOf()).otros.length && !modoReg;
-  if (autoOn && Date.now() < autoHasta && limpio) {
+  if ((autoOn && Date.now() < autoHasta && limpio) || (forzar && !modoReg)) {
     const n = order.number;
     registrandoAuto = true; volverRapido = !!lanzada; await registrar(); volverRapido = false;
     aviso('Pedido #' + n + ' registrado automáticamente.');

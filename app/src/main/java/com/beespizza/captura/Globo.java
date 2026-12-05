@@ -119,7 +119,7 @@ final class Globo {
         col.addView(fila);
         no.setOnClickListener(v -> { quitar(); if (ahoraNo != null) ahoraNo.run(); });
         si.setOnClickListener(v -> { quitar(); if (registrar != null) registrar.run(); });
-        mostrar(caja, anclaX, anclaY, anchoAncla, 30000);
+        mostrar(caja, anclaX, anclaY, anchoAncla, 15000);
     }
 
     /** Avisa unos segundos que ya quedó registrado. */
@@ -130,7 +130,7 @@ final class Globo {
         int cx = anclaX + anchoAncla / 2, cy = anclaY + anchoAncla / 2;
         Abeja.volar(c, wm, cx, cy, pos[0] + dp(30), pos[1] + dp(18), () -> {
             LinearLayout caja = tarjeta(plat, "✓ Registrado", VERDE, mensaje, null);
-            mostrar(caja, anclaX, anclaY, anchoAncla, 4500);
+            mostrar(caja, anclaX, anclaY, anchoAncla, 3000);
         });
     }
 
@@ -138,7 +138,7 @@ final class Globo {
     void aviso(String plat, String encabezado, String mensaje, int anclaX, int anclaY, int anchoAncla) {
         quitar();
         LinearLayout caja = tarjeta(plat, encabezado, VERDE, mensaje, null);
-        mostrar(caja, anclaX, anclaY, anchoAncla, 3500);
+        mostrar(caja, anclaX, anclaY, anchoAncla, 2500);
     }
 
     /** Dónde va la tarjeta: a la derecha del hexágono si cabe; si no, a la izquierda. */
@@ -150,6 +150,7 @@ final class Globo {
     }
 
     private void mostrar(View v, int anclaX, int anclaY, int anchoAncla, long dura) {
+        quitar();   // nunca dos tarjetas a la vez (antes una podía quedarse pegada en la pantalla)
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -168,6 +169,9 @@ final class Globo {
             ObjectAnimator.ofFloat(v, "scaleX", 0.96f, 1f).setDuration(220).start();
             h.removeCallbacks(ocultar);
             h.postDelayed(ocultar, dura);
+            // Seguro: esta tarjeta se quita sí o sí, aunque luego aparezca otra
+            final View esta = v;
+            h.postDelayed(() -> { if (esta.isAttachedToWindow()) { try { wm.removeView(esta); } catch (Exception ignored) { } if (vista == esta) vista = null; } }, dura + 600);
         } catch (Exception ignored) { vista = null; }
     }
 

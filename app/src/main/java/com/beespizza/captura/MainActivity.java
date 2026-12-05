@@ -50,8 +50,10 @@ public class MainActivity extends Activity {
         js("window.resumenDetectado && resumenDetectado(" + JSONObject.quote(texto) + "," + JSONObject.quote(plat) + "," + JSONObject.quote(img) + ")");
     }
 
-    void pedidoDetectado(String texto, String plat) {
-        runOnUiThread(() -> js("window.pedidoDetectado && pedidoDetectado(" + JSONObject.quote(texto) + "," + JSONObject.quote(plat) + ")"));
+    void pedidoDetectado(String texto, String plat) { pedidoDetectado(texto, plat, false); }
+
+    void pedidoDetectado(String texto, String plat, boolean forzar) {
+        runOnUiThread(() -> js("window.pedidoDetectado && pedidoDetectado(" + JSONObject.quote(texto) + "," + JSONObject.quote(plat) + ",false," + forzar + ")"));
     }
 
     @Override
@@ -62,6 +64,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle b) {
+        // Abierta por detrás (para registrar sin mostrarse): ventana transparente que se va al fondo de inmediato
+        boolean fondo = getIntent() != null && getIntent().getBooleanExtra("fondo", false);
+        if (fondo) setTheme(android.R.style.Theme_Translucent_NoTitleBar);
         super.onCreate(b);
         activa = this;
         web = new WebView(this);
@@ -89,6 +94,7 @@ public class MainActivity extends Activity {
         });
         cargarPantalla();
         setContentView(web);
+        if (fondo) { moveTaskToBack(true); overridePendingTransition(0, 0); }
         manejar(getIntent());
         revisarActualizacion();
         Latido.iniciar(this);
@@ -100,6 +106,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        if (i != null && i.getBooleanExtra("fondo", false)) { moveTaskToBack(true); overridePendingTransition(0, 0); }
         manejar(i);
     }
 
@@ -160,11 +167,12 @@ public class MainActivity extends Activity {
         String plat = i.getStringExtra("plataforma");
         String metodo = i.getStringExtra("metodo");
         boolean detectado = i.getBooleanExtra("detectado", false);
+        boolean fondo = i.getBooleanExtra("fondo", false), forzar = i.getBooleanExtra("forzar", false);
         i.removeExtra("texto");
         i.removeExtra("detectado");
         String js = detectado
-                // Abierta por el registro automático: registra (si la lectura es limpia) y regresa sola a la app de pedidos
-                ? "window.pedidoDetectado && pedidoDetectado(" + JSONObject.quote(texto) + "," + JSONObject.quote(plat == null ? "" : plat) + ",true)"
+                // Registro automático: registra por detrás (abierta al fondo, no hace falta regresar a la app de pedidos)
+                ? "window.pedidoDetectado && pedidoDetectado(" + JSONObject.quote(texto) + "," + JSONObject.quote(plat == null ? "" : plat) + "," + (!fondo) + "," + forzar + ")"
                 : "window.cargarCaptura && cargarCaptura(" + JSONObject.quote(texto) + ","
                 + JSONObject.quote(plat == null ? "" : plat) + ","
                 + JSONObject.quote(metodo == null ? "" : metodo) + ")";
@@ -306,6 +314,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void preguntarRevision(String texto, String plat) { CapturaService.preguntarRevision(texto, plat); }
+
+        @JavascriptInterface
+        public void yaRegistrado(String plat, String cod) { CapturaService.avisoYaRegistrado(plat, cod); }
 
         @JavascriptInterface
         public String imprentaEstado() {
