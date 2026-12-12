@@ -83,5 +83,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/archivos" />
         </provider>
+        <!-- Widget de pantalla principal: batería y conexión de las tabletas -->
+        <receiver
+            android:name=".BateriaWidget"
+            android:exported="true"
+            android:label="Bee's · Tabletas">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_bateria" />
+        </receiver>
     </application>
 </manifest>

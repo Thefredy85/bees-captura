@@ -108,6 +108,7 @@ final class Latido {
 
     private static void tick() {
         enviar();
+        if (app != null) BateriaWidget.actualizar(app);   // widget de batería en la pantalla principal (si está puesto)
         h.postDelayed(Latido::tick, CADA_MS);
     }
 
