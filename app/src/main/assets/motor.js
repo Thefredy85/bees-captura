@@ -254,6 +254,7 @@ function parseSegment(lines, dict){
     if (isHeader(l)) { inMod = /^(elige|desear?|selecciona|escoge|agrega|quieres)\b|\?$|:$/i.test(l) ? 'pregunta' : true; mode=''; continue; }
     // Respuestas a una pregunta («¿Desea agregar bebida?»): la primera siempre; las siguientes (varias bebidas o dips) si traen su precio
     if ((inMod === 'pregunta' || inMod === 'otra') && cur && !MONEY_ONLY.test(l) && /[A-Za-zÁÉÍÓÚÑáéíóúñ]{3}/.test(l) && l.length < 60
+        && !NO_RESPUESTA.test(l)
         && (inMod === 'pregunta' || (lines[i+1] && MONEY_ONLY.test(lines[i+1])))) {
       const pr = lines[i+1] && MONEY_ONLY.test(lines[i+1]) ? money(lines[i+1]) : null; if (pr != null) i++;
       cur.mods.push({qty:1, name:l, price:pr, map:resolve(l, dict)}); inMod = pr != null ? 'otra' : false; lastWasMod = true; continue;
@@ -268,6 +269,8 @@ function parseSegment(lines, dict){
   return seg;
 }
 
+// Renglones que nunca son la respuesta a «Elige tu…/¿Desea…?» (fecha, estado, pie de la pantalla)
+const NO_RESPUESTA = /(\b\d{1,2}\s+(de\s+)?(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*\.?\s+\d{4}|\d{1,2}:\d{2}\s*[ap]\.?\s*m|^completado$|^entregado$|^cancelado$|calificar|obtener ayuda|pedidos entregados|^\d+\s*%$|^subtotal|^total\b|^oferta especial)/i;
 const pkey = p => norm(p.name)+'|'+p.qty;
 function overlap(X,Y){
   for (let k=Math.min(X.length,Y.length); k>0; k--){

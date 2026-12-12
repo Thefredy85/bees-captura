@@ -1066,7 +1066,31 @@ function rangoFechas(r){
   if (r === 'mes') return [isoDia(new Date(h.getFullYear(), h.getMonth(), 1)), isoDia(h)];
   d.setDate(d.getDate() - (Number(r) - 1)); return [isoDia(d), isoDia(h)];
 }
+/* Estado de las tabletas para el administrador: batería, si cargan, conexión y lectura */
+let tabAdmin = null;
+async function cargarTabletasAdmin(){
+  if (!SYNC()) return;
+  try { const r = await sb('GET', 'delivery_tabletas', '?select=*&rol=neq.celular&order=plat.asc'); if (r.ok) { tabAdmin = await r.json(); pintarAnalitica(); } } catch(e) {}
+}
+function tabletasAdminHtml(){
+  if (!tabAdmin) return '';
+  const fila = t => {
+    const fuera = Date.now() - Date.parse(t.ultimo) > 10 * 60000;
+    const b = t.bateria == null ? null : t.bateria;
+    const col = b == null ? 'var(--muted)' : b <= 15 && !t.cargando ? 'var(--bad)' : b <= 35 && !t.cargando ? 'var(--warn)' : 'var(--ok)';
+    const estado = fuera ? '<b style="color:var(--bad)">Sin conexión</b> desde ' + esc(hhmm(t.ultimo))
+      : (t.lectura === false ? '<b style="color:var(--warn)">Accesibilidad apagada</b>' : 'Leyendo') + ' · ' + hace(t.ultimo);
+    return `<div class="bat-fila"><div class="bat-nom"><b>${esc(t.plat || 'Sin plataforma')}</b><span class="hint">${esc(t.modelo || '')} · v${esc(t.version || '?')}</span></div>
+      <div class="bat-barra" title="${b == null ? '' : b + ' %'}"><i style="width:${b == null ? 0 : Math.max(3, b)}%;background:${col}"></i></div>
+      <div class="bat-val"><b style="color:${col}">${b == null ? '—' : b + ' %'}</b> ${t.cargando ? '⚡ cargando' : b != null ? 'sin cargar' : ''}</div>
+      <div class="bat-est hint">${estado}</div></div>`;
+  };
+  return `<div class="card bat-card"><div class="fila-tit" style="margin-bottom:6px"><b>📱 Tabletas</b><span class="hint">se actualiza cada minuto</span></div>${tabAdmin.map(fila).join('') || '<p class="hint">Sin tabletas reportando.</p>'}</div>`;
+}
+setInterval(() => { const v = $('vAnalitica'); if (v && !v.hidden) cargarTabletasAdmin(); }, 60000);
+
 async function cargarAnalitica(){
+  cargarTabletasAdmin();
   if (!SYNC()) { anError = 'Primero pon la clave de la sucursal en Ajustes.'; pintarAnalitica(); return; }
   const [desde, hasta] = rangoFechas(anRango);
   anCargando = true; anError = ''; pintarAnalitica();
@@ -1086,6 +1110,7 @@ function pintarAnalitica(){
   let h = `<div class="fila-tit" style="margin-bottom:12px"><h2 style="margin:0;font:800 30px/1.1 var(--display)">Analíticas de delivery</h2></div>
     <div class="an-rangos">${rangos.map(([k,n]) => `<button type="button" data-r="${k}" aria-pressed="${anRango===k}">${n}</button>`).join('')}
     <span class="hint">${anCargando ? 'Cargando…' : anDatos ? esc(nombreDia(anDatos.desde)) + (anDatos.hasta !== anDatos.desde ? ' al ' + esc(nombreDia(anDatos.hasta)) : '') : ''}</span></div>`;
+  h += tabletasAdminHtml();
   if (anError) h += `<div class="empty">${esc(anError)}</div>`;
   const a = anDatos;
   if (a && !anError) {

@@ -276,22 +276,13 @@
     zip.file('xl/worksheets/sheet1.xml', c1);
     report.total = grand;
 
-    // Hoja OPERACIÓN (lista de pedidos del día) y que Excel recalcule al abrir
-    zip.file('xl/worksheets/sheet6.xml', operationSheet(dayKey, sorted, opts, fmt));
-    var ct = await zip.file('[Content_Types].xml').async('string');
-    zip.file('[Content_Types].xml', ct.replace('</Types>', '<Override PartName="/xl/worksheets/sheet6.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" /></Types>'));
-    var rels = await zip.file('xl/_rels/workbook.xml.rels').async('string');
-    zip.file('xl/_rels/workbook.xml.rels', rels.replace('</Relationships>', '<Relationship Id="rId20" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet6.xml" /></Relationships>'));
+    // Solo las hojas de delivery (Uber, DiDi, Rappi, Reservándonos y el concentrado): ya no se agrega la hoja de
+    // control interno con cliente y costo. Excel recalcula al abrir.
     var wbx = await zip.file('xl/workbook.xml').async('string');
     if (wbx.indexOf('</sheets>') < 0) throw new Error('Plantilla sin lista de hojas');
-    wbx = wbx.replace('</sheets>', '<sheet name="OPERACIÓN" sheetId="6" r:id="rId20" /></sheets>')
-      .replace(/activeTab="\d+"/, 'activeTab="0"')
+    wbx = wbx.replace(/activeTab="\d+"/, 'activeTab="0"')
       .replace(/<calcPr([^>]*?)\s*\/>/, function (m, a) { return '<calcPr' + a.replace(/\s*fullCalcOnLoad="[^"]*"/, '') + ' fullCalcOnLoad="1" />'; });
     zip.file('xl/workbook.xml', wbx);
-    var app = await zip.file('docProps/app.xml').async('string');
-    app = app.replace('<vt:i4>5</vt:i4>', '<vt:i4>6</vt:i4>').replace('<vt:vector size="5" baseType="lpstr">', '<vt:vector size="6" baseType="lpstr">')
-      .replace('</vt:vector></TitlesOfParts>', '<vt:lpstr>OPERACIÓN</vt:lpstr></vt:vector></TitlesOfParts>');
-    zip.file('docProps/app.xml', app);
 
     missingAll.forEach(function (q, name) { report.missing.push({ name: name, qty: q }); });
     report.missing.sort(function (a, b) { return b.qty - a.qty; });

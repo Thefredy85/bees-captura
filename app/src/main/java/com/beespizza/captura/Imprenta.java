@@ -253,11 +253,12 @@ final class Imprenta {
             }
             JSONArray sub = x.optJSONArray("sub");
             if (sub == null) sub = x.optJSONArray("parts");
-            TextPaint ts = texto(MONO, 24, Color.BLACK);
+            // Lo que eligió el cliente (bebida, dip, aderezo, partes del combo) resaltado para que no se pase
+            TextPaint ts = texto(NEGRITA, 27, Color.BLACK);
             if (sub != null) for (int k = 0; k < sub.length(); k++) {
                 Object o = sub.get(k);
                 String sx = o instanceof JSONObject ? txt((JSONObject) o, "n") : String.valueOf(o);
-                if (!sx.isEmpty() && !sx.equalsIgnoreCase("null")) y = bloque(c, "· " + sx, ts, x0, ax, y);
+                if (!sx.isEmpty() && !sx.equalsIgnoreCase("null")) y = bloque(c, "+ " + sx.toUpperCase(Locale.ROOT), ts, x0, ax, y);
             }
             String np = txt(x, "nota");
             if (!np.isEmpty()) y = bloque(c, "» " + np, texto(NEGRITA, 24, Color.BLACK), x0, ax, y);
