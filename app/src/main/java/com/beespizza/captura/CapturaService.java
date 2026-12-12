@@ -418,7 +418,7 @@ public class CapturaService extends AccessibilityService {
     private long baseDidi = -1, diagDidiT = 0;
     private static final Pattern DIDI_PENDIENTE = Pattern.compile("(?im)(nuevo pedido|^\\s*aceptar\\s*$|^\\s*ver\\s*$|rechazar)");
 
-    private long didiOcrT = 0;
+    private long didiOcrT = 0, pedirProyT = 0;
     private boolean didiOcrCorriendo = false;
 
     private void revisarDidi(AccessibilityNodeInfo raiz, String pkg) {
@@ -431,7 +431,16 @@ public class CapturaService extends AccessibilityService {
             long ah = System.currentTimeMillis();
             if (didiOcrCorriendo || ah - didiOcrT < 14000) return;
             if (Build.VERSION.SDK_INT < 30 && ProyeccionService.proyeccion == null) {
-                if (ah - diagDidiT > 60 * 60 * 1000) { diagDidiT = ah; avisarFallo(this, "DiDi", "", "falta el permiso de captura de pantalla: toca el hexágono una vez y acéptalo"); }
+                // Se pide el permiso solo (cada 10 min, si nadie usa la tableta). Si en la ventana se marca
+                // «No volver a mostrar» y luego «Iniciar ahora», Android lo da solo las siguientes veces.
+                if (ah - pedirProyT > 10 * 60 * 1000 && !alguienUsando()) {
+                    pedirProyT = ah;
+                    Intent pi = new Intent(this, ProyeccionActivity.class);
+                    pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                    accionPropiaT = ah;
+                    try { startActivity(pi); } catch (Exception ignored) { }
+                }
+                if (ah - diagDidiT > 60 * 60 * 1000) { diagDidiT = ah; avisarFallo(this, "DiDi", "", "falta el permiso de captura de pantalla: en la ventana marca «No volver a mostrar» y toca «Iniciar ahora»"); }
                 return;
             }
             didiOcrT = ah;
