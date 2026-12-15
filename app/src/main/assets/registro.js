@@ -1,40 +1,42 @@
 /* Llena el formato CONCENTRADO DE VENTAS DELIVERY (el Excel de los supervisores) con los pedidos de un día.
    Hojas: CONCENTRADO DELIVERY, UBER, DIDI, RAPPI y RESERVANDONOS. En cada hoja de plataforma, cada columna
    P1–P50 (C..AZ) es un pedido y se marca X en el renglón de cada producto (con los componentes de los combos).
-   Renglones 6–107: pizzas 35 cm, pizzas 40 cm, combos, complementos, postres, dips y bebidas; total en el 109.
+   Formato del 14/12/2026 (igual al del 11/12): renglones 6–112 (pizzas 35 y 40 cm, combos, complementos, postres,
+   dips y bebidas, en orden alfabético por categoría); total en el 113. Trae además MOSTRADOR y GRAMAJES (queso),
+   que se dejan como vienen: MOSTRADOR se llena aparte con el reporte de productos del POS.
    No usa el DOM: recibe JSZip, así se puede probar fuera del navegador. */
 (function (root) {
   'use strict';
   var MAX_COLS = 50;            // P1..P50 (columnas C..AZ)
   var FIRST_COL = 3;            // C
-  var FIRST_ROW = 6, LAST_ROW = 113, TOTAL_ROW = 115;
+  var FIRST_ROW = 6, LAST_ROW = 112, TOTAL_ROW = 113;
   var PLATS = ['uber', 'didi', 'rappi', 'resv'];
   var SHEET_FILE = { uber: 'xl/worksheets/sheet2.xml', didi: 'xl/worksheets/sheet3.xml', rappi: 'xl/worksheets/sheet4.xml', resv: 'xl/worksheets/sheet5.xml' };
   var CONC_COL = { uber: 'C', didi: 'D', rappi: 'E', resv: 'F' };
   var PLAT_NAMES = { uber: 'Uber Eats', didi: 'DiDi Food', rappi: 'Rappi', resv: 'Reservándonos' };
   var NO_ROW_OK = { 'Bee Crust': 1 };             // no son combos: sus partes siempre se marcan
 
-  // Renglones del formato, como aparecen en la hoja (6 a 113)
-  var CATEGORIAS = [['PIZZAS 35 CM', 6, 24], ['PIZZAS 40 CM', 25, 43], ['COMBOS', 44, 66], ['COMPLEMENTOS', 67, 86],
-    ['POSTRES', 87, 92], ['DIPS / ADEREZOS', 93, 99], ['BEBIDAS', 100, 113]];
-  var RENGLONES = ['BEE CLASSIC', 'DOUBLE CHEESE', 'SUPREME BEE', 'MIX MANÍA HAWAIIAN', 'MIX MANÍA XTREME', 'MIX MANÍA BEE MEAT MANÍA',
-    'MIX MANÍA MEXICAN', 'MIX MANÍA VEGGIE', 'MIX MANÍA SPICY', 'MIX MANÍA (2 ESPECIALIDADES)', 'BEE MEAT MANÍA', 'BEE MEXICAN PIZZA',
-    'BEE VEGGIE', 'HAWAIIAN BEE', 'XTREME BEE', 'TROPICAL BEE SPICY', 'BEE TROPICAL PUFF', 'BEE CHEESY WINGS', 'QUEEN BEE',
-    'BEE CLASSIC', 'DOUBLE CHEESE', 'SUPREME BEE', 'MIX MANÍA HAWAIIAN', 'MIX MANÍA XTREME', 'MIX MANÍA BEE MEAT MANÍA',
-    'MIX MANÍA MEXICAN', 'MIX MANÍA VEGGIE', 'MIX MANÍA SPICY', 'MITAD Y MITAD (2 ESPECIALIDADES)', 'HAWAIIAN BEE', 'XTREME BEE',
-    'BEE MEAT MANÍA', 'BEE MEXICANA', 'BEE VEGGIE', 'TROPICAL BEE SPICY', 'BEE TROPICAL PUFF', 'BEE CHEESY WINGS', 'QUEEN BEE',
-    'BEE COMBO CLÁSICO', 'COMBO BEE SUPREME', 'BEE COMBO ANTOJO', 'BEE SNACK', 'BEE HAWAIIAN COMBO', 'BEE CRUNCH COMBO',
-    'BEE HOUR (2 PIZZAS)', 'BEE DUO', 'BEE PIZZA & CHICKEN', 'COMBO BEE MAX', 'BEE CHEESY PACK', 'BEE FAMILY PACK', 'BEE FIESTA PACK',
-    'BEE MIXTO DÚO', 'BEE MIXTO TRÍO', 'BEE MIXTO FAMILIAR', 'BEE MIXTO FIESTA', 'BEE GIGANTE CLÁSICO', 'BEE GIGANTE DÚO', 'BEE GIGANTE TRÍO',
-    'BEE DOUBLE DATE', 'BEE TROPICAL FEAST', 'COMBO QUEEN BEE',
-    'CANELA DIPS', 'BEE CRUST QUESO', 'BEE CRUST HAWAIANO', 'BEE CRUST PEPPERONI', 'BEE CRUST CHAMPIÑONES', 'BUMBLEBEE QUESO',
-    'BUMBLEBEE PEPPERONI', 'BUMBLEBEE MEXICANO', 'BUMBLEBEE HAWAIANO', 'BEE WINGS', 'BEE’S CHICKEN', 'PAPAS GAJO',
-    'CHEESY BOMBS (8 PZ)', 'CHEESY BOMBS (12 PZ)',
-    'PORCIÓN EXTRA DE QUESO', 'PROTEÍNA EXTRA', 'ORILLA EXTRA DE QUESO 35 CM', 'ORILLA EXTRA DE QUESO 40 CM', 'ORILLA PUFF 35 CM', 'ORILLA PUFF 40 CM',
-    'BEE’S CREAMY', 'BEE’S MEGA CREAMY', 'CHOCO BEE', 'FLUFFLY BEE', 'SWEET BEE BITES (8 PZ)', 'SWEET BEE BITES (12 PZ)',
-    'BEE SAUCE', 'RANCH', 'BUFFALO', 'BBQ', 'MANGO HABANERO', 'HOT HONEY BEE', 'DIP DE QUESO',
-    'AGUA MINERAL 600 ML', 'AGUA NATURAL 600 ML', 'BEE WATER 500 ML', 'COCA-COLA 600 ML', 'COCA-COLA LIGHT 600 ML', 'COCA-COLA ZERO 600 ML',
-    'FANTA 600 ML', 'SPRITE 600 ML', 'FUZE TEA 600 ML', 'SIDRAL MUNDET 600 ML', 'COCA-COLA 2 L', 'FANTA 2 L', 'SPRITE 2 L', 'SIDRAL MUNDET 2 L'];
+  // Renglones del formato, como aparecen en la hoja (6 a 112)
+  var CATEGORIAS = [['PIZZAS 35 CM', 6, 24], ['PIZZAS 40 CM', 25, 43], ['COMBOS', 44, 63], ['COMPLEMENTOS', 64, 81],
+    ['POSTRES', 82, 87], ['DIPS / ADEREZOS', 88, 94], ['BEBIDAS', 95, 112]];
+  var RENGLONES = ['BEE CHEESY WINGS', 'BEE CLASSIC', 'BEE MEAT MANÍA', 'BEE MEXICAN PIZZA', 'BEE TROPICAL PUFF', 'BEE VEGGIE',
+    'DOUBLE CHEESE', 'EXTREME BEE', 'HAWAIIAN BEE', 'MIX MANÍA (2 ESPECIALIDADES)', 'MIX MANÍA BEE MEAT MANÍA', 'MIX MANÍA HAWAIIAN',
+    'MIX MANÍA MEXICAN', 'MIX MANÍA SPICY', 'MIX MANÍA VEGGIE', 'MIX MANÍA XTREME', 'QUEEN BEE', 'SUPREME BEE',
+    'TROPICAL BEE SPICY', 'BEE CHEESY WINGS', 'BEE CLASSIC', 'BEE MEAT MANÍA', 'BEE MEXICANA', 'BEE TROPICAL PUFF',
+    'BEE VEGGIE', 'DOUBLE CHEESE', 'EXTREME BEE', 'HAWAIIAN BEE', 'MITAD Y MITAD (2 ESPECIALIDADES)', 'MIX MANÍA BEE MEAT MANÍA',
+    'MIX MANÍA HAWAIIAN', 'MIX MANÍA MEXICAN', 'MIX MANÍA SPICY', 'MIX MANÍA VEGGIE', 'MIX MANÍA XTREME', 'QUEEN BEE',
+    'SUPREME BEE', 'TROPICAL BEE SPICY', 'BEE CHEESY PACK', 'BEE COMBO ANTOJO', 'BEE COMBO CLÁSICO', 'BEE CRUNCH COMBO',
+    'BEE DUO', 'BEE FAMILY PACK', 'BEE FIESTA PACK', 'BEE GIGANTE CLÁSICO', 'BEE GIGANTE DÚO', 'BEE GIGANTE TRÍO',
+    'BEE HAWAIIAN COMBO', 'BEE HOUR (2 PIZZAS)', 'BEE MIXTO DÚO', 'BEE MIXTO FAMILIAR', 'BEE MIXTO FIESTA', 'BEE MIXTO TRÍO',
+    'BEE PIZZA & CHICKEN', 'BEE SNACK', 'COMBO BEE MAX', 'COMBO BEE SUPREME', 'BEE CRUST CHAMPIÑONES', 'BEE CRUST HAWAIANO',
+    'BEE CRUST PEPPERONI', 'BEE CRUST QUESO', 'BEE WINGS', 'BEE’S CHICKEN', 'BUMBLEBEE HAWAIANO', 'BUMBLEBEE MEXICANO',
+    'BUMBLEBEE PEPPERONI', 'BUMBLEBEE QUESO', 'CANELA DIPS', 'ORILLA EXTRA DE QUESO 35 CM', 'ORILLA EXTRA DE QUESO 40 CM', 'ORILLA PUFF 35 CM',
+    'ORILLA PUFF 40 CM', 'PAPAS GAJO', 'PORCIÓN EXTRA DE QUESO', 'PROTEÍNA EXTRA', 'BEE’S CREAMY', 'BEE’S MEGA CREAMY',
+    'CHOCO BEE', 'FLUFFLY BEE', 'SWEET BEE BITES (8 PZ)', 'SWEET BEE BITES (12 PZ)', 'BBQ', 'BEE SAUCE',
+    'BUFFALO', 'DIP DE QUESO', 'HOT HONEY BEE', 'MANGO HABANERO', 'RANCH', 'AGUA DE HORCHATA',
+    'AGUA DE JAMAICA', 'AGUA DE LIMÓN CHÍA', 'AGUA DE MARACUYÁ', 'AGUA MINERAL 600 ML', 'AGUA NATURAL 600 ML', 'BEE WATER 500 ML',
+    'COCA-COLA 2 L', 'COCA-COLA 600 ML', 'COCA-COLA LIGHT 600 ML', 'COCA-COLA ZERO 600 ML', 'FANTA 2 L', 'FANTA 600 ML',
+    'FUZE TEA 600 ML', 'SIDRAL MUNDET 2 L', 'SIDRAL MUNDET 600 ML', 'SPRITE 2 L', 'SPRITE 600 ML'];
   /* Renglón de una etiqueta del formato dentro de una categoría */
   function fila(cat, etiqueta) {
     for (var c = 0; c < CATEGORIAS.length; c++) {
@@ -45,7 +47,7 @@
   }
   var ORILLA_ROW = { '35': fila('COMPLEMENTOS', 'ORILLA EXTRA DE QUESO 35 CM'), '40': fila('COMPLEMENTOS', 'ORILLA EXTRA DE QUESO 40 CM') };
   var ORILLA_PUFF_ROW = { '35': fila('COMPLEMENTOS', 'ORILLA PUFF 35 CM'), '40': fila('COMPLEMENTOS', 'ORILLA PUFF 40 CM') };
-  var COMBO_FIRST = 44, COMBO_LAST = 66;
+  var COMBO_FIRST = 44, COMBO_LAST = 63;
 
   // Pizzas: etiqueta en 35 cm y en 40 cm (null = el formato no tiene ese tamaño)
   var PIZZA_ETQ = {
@@ -54,7 +56,7 @@
     'Bee Mix Manía (Mexicana)': ['MIX MANÍA MEXICAN'], 'Bee Mix Manía (Vegetariana)': ['MIX MANÍA VEGGIE'], 'Bee Mix Manía (Tropical Spicy)': ['MIX MANÍA SPICY'],
     'Bee Mix Manía': ['MIX MANÍA (2 ESPECIALIDADES)', 'MITAD Y MITAD (2 ESPECIALIDADES)'], 'Pizza 2 Especialidades': ['MIX MANÍA (2 ESPECIALIDADES)', 'MITAD Y MITAD (2 ESPECIALIDADES)'],
     'Bee Meat Mania': ['BEE MEAT MANÍA'], 'Bee Mexican Pizza': ['BEE MEXICAN PIZZA', 'BEE MEXICANA'], 'Bee Veggie': ['BEE VEGGIE'], 'Hawaiian Bee': ['HAWAIIAN BEE'],
-    'Xtreme Bee': ['XTREME BEE'], 'Tropical Bee Spicy': ['TROPICAL BEE SPICY'], 'Bee Tropical Puff': ['BEE TROPICAL PUFF'], 'Bee Cheesy Wings': ['BEE CHEESY WINGS'], 'Queen Bee': ['QUEEN BEE']
+    'Xtreme Bee': ['EXTREME BEE'], 'Tropical Bee Spicy': ['TROPICAL BEE SPICY'], 'Bee Tropical Puff': ['BEE TROPICAL PUFF'], 'Bee Cheesy Wings': ['BEE CHEESY WINGS'], 'Queen Bee': ['QUEEN BEE']
   };
   var PIZZA = {};
   Object.keys(PIZZA_ETQ).forEach(function (k) { var e = PIZZA_ETQ[k]; PIZZA[k] = [fila('PIZZAS 35 CM', e[0]), fila('PIZZAS 40 CM', e[1] || e[0])]; });
@@ -65,11 +67,11 @@
     'Bee Pizza & Chicken': 'BEE PIZZA & CHICKEN', 'Combo Bee Max': 'COMBO BEE MAX', 'Bee Cheesy Pack': 'BEE CHEESY PACK', 'Bee Family Pack': 'BEE FAMILY PACK',
     'Bee Fiesta Pack': 'BEE FIESTA PACK', 'Bee Mixto Dúo': 'BEE MIXTO DÚO', 'Bee Mixto Trío': 'BEE MIXTO TRÍO', 'Bee Mixto Familiar': 'BEE MIXTO FAMILIAR',
     'Bee Mixto Fiesta': 'BEE MIXTO FIESTA', 'Bee Gigante Clásico': 'BEE GIGANTE CLÁSICO', 'Bee Gigante Dúo': 'BEE GIGANTE DÚO', 'Bee Gigante Trío': 'BEE GIGANTE TRÍO',
-    'Bee Double Date': 'BEE DOUBLE DATE', 'Tropical Feast': 'BEE TROPICAL FEAST', 'Combo Queen Bee': 'COMBO QUEEN BEE', 'Queen Bee Promo': 'COMBO QUEEN BEE',
+    'Bee Double Date': null, 'Tropical Feast': null, 'Combo Queen Bee': null, 'Queen Bee Promo': null,   // ya no vienen en el formato
     'Canela Dips': 'CANELA DIPS', 'Bee Crust (Queso)': 'BEE CRUST QUESO', 'Bee Crust (Hawaiano)': 'BEE CRUST HAWAIANO', 'Bee Crust (Pepperoni)': 'BEE CRUST PEPPERONI',
     'Bee Crust (Champiñones)': 'BEE CRUST CHAMPIÑONES', 'Bumblebee de Queso': 'BUMBLEBEE QUESO', 'Bumblebee Pepperoni': 'BUMBLEBEE PEPPERONI',
     'Bumblebee Mexicanos': 'BUMBLEBEE MEXICANO', 'Bumblebee Hawaianos': 'BUMBLEBEE HAWAIANO', 'Bee’s Wings': 'BEE WINGS', 'Bee’s Chicken': 'BEE’S CHICKEN',
-    'Papas Gajo': 'PAPAS GAJO', 'Cheesy Bombs 8 pz': 'CHEESY BOMBS (8 PZ)', 'Cheesy Bombs 12 pz': 'CHEESY BOMBS (12 PZ)',
+    'Papas Gajo': 'PAPAS GAJO', 'Cheesy Bombs 8 pz': null, 'Cheesy Bombs 12 pz': null,
     'Porción extra de queso': 'PORCIÓN EXTRA DE QUESO', 'Proteína extra': 'PROTEÍNA EXTRA',
     'Bee’s Creamy': 'BEE’S CREAMY', 'Bee’s Mega Creamy': 'BEE’S MEGA CREAMY', 'Choco Bee': 'CHOCO BEE', 'Fluffly Bee': 'FLUFFLY BEE',
     'Sweet Bee Bites 8 pz': 'SWEET BEE BITES (8 PZ)', 'Sweet Bee Bites': 'SWEET BEE BITES (8 PZ)', 'Sweet Bee Bites 12 pz': 'SWEET BEE BITES (12 PZ)',
@@ -81,7 +83,8 @@
   };
   var ROW = {};
   Object.keys(ETQ).forEach(function (k) {
-    var e = ETQ[k], r = RENGLONES.indexOf(e);
+    var e = ETQ[k]; if (e === null) return;
+    var r = RENGLONES.indexOf(e);
     if (r < 0) throw new Error('Renglón no encontrado: ' + e);
     ROW[k] = r + FIRST_ROW;
   });
@@ -97,6 +100,8 @@
     var p = PIZZA[name] || PIZZA[name.replace(/\s*\([^)]*\)\s*$/, '')];
     if (p) return tam === '40' ? p[1] : p[0];
     if (ROW[name]) return ROW[name];
+    var sabor = /^Bee Water\s*\(([^)]+)\)/i.exec(name);
+    if (sabor) { var rs = POR_NOMBRE[sinAcentos('AGUA DE ' + sabor[1].replace(/\s+con\s+/i, ' '))]; if (rs) return rs; }
     if (/^Bee Water\b/.test(name)) return ROW['Bee Water'];
     if (/^Fuze Tea\b/.test(name)) return ROW['Fuze Tea'];
     if (/^Orilla puff/i.test(name)) return ORILLA_PUFF_ROW[tam === '40' ? '40' : '35'];
@@ -196,6 +201,11 @@
     return xml.replace(re, '$1<v>' + val + '</v>');
   }
 
+  function setCachedNum(xml, ref, val) {
+    var re = new RegExp('<c r="' + ref + '"([^>]*?) t="str"');
+    return setCached(xml.replace(re, '<c r="' + ref + '"$1 t="n"'), ref, val);
+  }
+
   function operationSheet(dayKey, orders, opts, fmt) {
     var lateMs = (opts.lateMin || 10) * 6e4;
     var sorted = orders.slice().sort(function (a, b) { return a.createdAt - b.createdAt; });
@@ -270,7 +280,7 @@
     for (var r3 = FIRST_ROW; r3 <= LAST_ROW; r3++) {
       PLATS.forEach(function (p) { c1 = setCached(c1, CONC_COL[p] + r3, counts[p][r3] || 0); });
       c1 = setCached(c1, 'G' + r3, G[r3]);
-      c1 = setCached(c1, 'H' + r3, grand ? G[r3] / grand : 0);
+      c1 = setCachedNum(c1, 'H' + r3, grand ? G[r3] / grand : 0);
     }
     c1 = setCached(c1, 'G' + TOTAL_ROW, grand);
     zip.file('xl/worksheets/sheet1.xml', c1);
