@@ -66,6 +66,7 @@ public class CapturaService extends AccessibilityService {
         if (Latido.capturaActiva(this)) mostrarBurbuja();
         Latido.iniciar(this);
         Imprenta.iniciar(this);
+        Remoto.iniciar(this);
         h.removeCallbacks(vigilancia);
         h.postDelayed(vigilancia, 15000);
         // Bee's se deja abierta por detrás (sin mostrarse) para que registre sin tener que aparecer
@@ -277,6 +278,9 @@ public class CapturaService extends AccessibilityService {
 
     /** Último toque de una persona (no de la app) y última acción hecha por la app. */
     private long ultimaInteraccion = 0, accionPropiaT = 0;
+
+    /** El control remoto tocó la pantalla: no cuenta como «alguien está usando la tableta». */
+    static void marcarAccionPropia() { if (instancia != null) instancia.accionPropiaT = System.currentTimeMillis(); }
     private boolean alguienUsando() { return System.currentTimeMillis() - ultimaInteraccion < 45000; }
 
     /** Revisión periódica (cada 15 s) con el automático: aunque la pantalla no cambie, busca pedidos sin registrar. */
@@ -828,6 +832,7 @@ public class CapturaService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        Remoto.detener();
         quitarBurbuja();
         instancia = null;
         super.onDestroy();

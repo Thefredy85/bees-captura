@@ -1083,7 +1083,8 @@ function tabletasAdminHtml(){
     return `<div class="bat-fila"><div class="bat-nom"><b>${esc(t.plat || 'Sin plataforma')}</b><span class="hint">${esc(t.modelo || '')} · v${esc(t.version || '?')}</span></div>
       <div class="bat-barra" title="${b == null ? '' : b + ' %'}"><i style="width:${b == null ? 0 : Math.max(3, b)}%;background:${col}"></i></div>
       <div class="bat-val"><b style="color:${col}">${b == null ? '—' : b + ' %'}</b> ${t.cargando ? '⚡ cargando' : b != null ? 'sin cargar' : ''}</div>
-      <div class="bat-est hint">${estado}</div></div>`;
+      <div class="bat-est hint">${estado}</div>
+      ${fuera ? '' : `<button type="button" class="btn dark rem-btn" data-remoto="${esc(t.id)}" data-nom="${esc(t.plat || t.modelo || 'Tableta')}">🖥️ Controlar</button>`}</div>`;
   };
   return `<div class="card bat-card"><div class="fila-tit" style="margin-bottom:6px"><b>📱 Tabletas</b><span class="hint">se actualiza cada minuto</span></div>${tabAdmin.map(fila).join('') || '<p class="hint">Sin tabletas reportando.</p>'}</div>`;
 }
@@ -1256,3 +1257,72 @@ pintarTodo();
 revisarModo(true);
 setTimeout(resumenesPendientes, 2500);
 })();
+
+
+/* ===== Control remoto (solo administrador) =====
+   Ve la pantalla de una tableta (una captura cada ~1 s que reemplaza a la anterior) y la toca a distancia.
+   La sesión dura mientras esta ventana esté abierta; si se cierra o se deja 2 min, la tableta deja de capturar sola. */
+let remT = null;
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-remoto]'); if (!b || !esAdmin()) return;
+  abrirRemoto(b.dataset.remoto, b.dataset.nom);
+});
+function abrirRemoto(id, nom){
+  cerrarRemoto(true);
+  const ov = document.createElement('div'); ov.id = 'remoto'; ov.className = 'rem-ov';
+  ov.innerHTML = `<div class="rem-top"><b>🖥️ ${esc(nom)}</b><span class="hint" id="remEst">Conectando… (hasta 10 s)</span><button type="button" class="btn" id="remX">Cerrar</button></div>
+    <div class="rem-pant" id="remPant"><img id="remImg" alt="Pantalla de la tableta" draggable="false"><p class="hint" id="remMsg">Esperando la primera imagen…</p></div>
+    <div class="rem-bar">
+      <button type="button" data-c="back">◀ Atrás</button><button type="button" data-c="home">⬤ Inicio</button><button type="button" data-c="recents">▢ Apps</button>
+      <button type="button" data-c="notif">🔔 Avisos</button><button type="button" data-c="up">⬆ Subir</button><button type="button" data-c="down">⬇ Bajar</button>
+      <button type="button" data-app="plataforma">📦 App de pedidos</button><button type="button" data-app="bees">🐝 Bee's</button>
+    </div><p class="hint rem-ayuda">Toca la imagen para tocar la tableta. Mantén presionado para toque largo y arrastra para deslizar.</p>`;
+  document.body.appendChild(ov);
+  const st = {id, desde:'', vivo:true, ult:0};
+  remT = st;
+  const enviar = cmd => rpc('remoto_ver', {d:{tableta:id, cmd}}).catch(()=>{});
+  $('remX').onclick = () => cerrarRemoto();
+  ov.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
+    const c = b.dataset.c;
+    if (c === 'up') enviar({t:'swipe', x:.5, y:.75, x2:.5, y2:.3, ms:350});
+    else if (c === 'down') enviar({t:'swipe', x:.5, y:.3, x2:.5, y2:.75, ms:350});
+    else enviar({t:c});
+  });
+  ov.querySelectorAll('[data-app]').forEach(b => b.onclick = () => enviar({t:'app', pkg:b.dataset.app}));
+  const img = $('remImg'); let ini = null;
+  const pos = ev => { const r = img.getBoundingClientRect(); return {x:Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width)), y:Math.min(1,Math.max(0,(ev.clientY-r.top)/r.height)), t:Date.now()}; };
+  img.addEventListener('pointerdown', ev => { ev.preventDefault(); ini = pos(ev); img.setPointerCapture(ev.pointerId); });
+  img.addEventListener('pointerup', ev => {
+    if (!ini) return; const f = pos(ev), dx = f.x-ini.x, dy = f.y-ini.y, ms = f.t-ini.t; const a = ini; ini = null;
+    let cmd;
+    if (Math.hypot(dx, dy) > .03) cmd = {t:'swipe', x:a.x, y:a.y, x2:f.x, y2:f.y, ms:Math.max(150, Math.min(1200, ms))};
+    else cmd = {t: ms > 600 ? 'long' : 'tap', x:a.x, y:a.y};
+    marcaToque(a.x, a.y); enviar(cmd);
+  });
+  (async function bucle(){
+    while (st.vivo && remT === st) {
+      try {
+        const r = await rpc('remoto_ver', {d:{tableta:id, desde:st.desde}});
+        if (!st.vivo) break;
+        if (r && r.img) { img.src = 'data:image/jpeg;base64,' + r.img; img.style.display = 'block'; $('remMsg').textContent = ''; }
+        if (r && r.aviso) $('remMsg').textContent = r.aviso;
+        if (r && r.img_at) { st.desde = r.img_at; st.ult = Date.parse(r.img_at); }
+        const seg = st.ult ? Math.round((Date.now() - st.ult) / 1000) : null;
+        $('remEst').textContent = seg == null ? 'Conectando… (hasta 10 s)' : seg <= 4 ? 'En vivo' : 'Última imagen hace ' + seg + ' s' + (seg > 15 ? ' · ¿pantalla apagada o sin internet?' : '');
+      } catch(e) { $('remEst').textContent = 'Sin conexión, reintentando…'; }
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  })();
+}
+function marcaToque(x, y){
+  const p = $('remPant'), img = $('remImg'); if (!p || !img) return;
+  const r = img.getBoundingClientRect(), pr = p.getBoundingClientRect();
+  const d = document.createElement('i'); d.className = 'rem-toque';
+  d.style.left = (r.left - pr.left + x * r.width) + 'px'; d.style.top = (r.top - pr.top + y * r.height) + 'px';
+  p.appendChild(d); setTimeout(() => d.remove(), 700);
+}
+function cerrarRemoto(silencioso){
+  const st = remT; remT = null;
+  if (st) { st.vivo = false; rpc('remoto_ver', {d:{tableta:st.id, cerrar:true}}).catch(()=>{}); }
+  const ov = $('remoto'); if (ov) ov.remove();
+}
