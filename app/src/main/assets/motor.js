@@ -123,10 +123,18 @@ function prepass(lines){
     }
     const rq = l.match(RESV_QTY);
     if (rq && out.length && !ITEM.test(out[out.length-1]) && !MONEY_ONLY.test(out[out.length-1])) {
+      // Reservándonos: «Bee Meat Mania 40cm» / «Orilla rellena» / «[1] X Mex$ 280.0» → el producto es el de arriba
+      // y «Orilla rellena» es su orilla de queso (antes se tomaba la orilla como si fuera el producto).
+      const RESV_ORILLA = /^orilla\s+(rellena|de\s+queso|con\s+queso)$/i;
+      let mod = null;
+      if (out.length > 1 && RESV_ORILLA.test(out[out.length-1]) && !ITEM.test(out[out.length-2]) && !MONEY_ONLY.test(out[out.length-2])
+          && !/^(comentarios?:?|id de pedido.*|mex\s?\$.*)$/i.test(out[out.length-2])) mod = out.pop();
       const nombre = out.pop(); const q = parseInt(rq[1],10) || 1; const pu = parseFloat(rq[2].replace(/,/g,''));
       l = q + 'x ' + nombre + ' $' + (pu*q).toFixed(2);
       if (lines[i+1] && MONEY_ONLY.test(lines[i+1])) i++;      // importe del renglón
-      out.push(l); continue;
+      out.push(l);
+      if (mod) { out.push('EXTRAS'); out.push(q + 'x Orilla de queso'); }
+      continue;
     }
     if (RESV_LISTA.test(l) && !ITEM.test(l)) {                 // «Bee Classic 35cm x 1, Bee's Chicken x 1»
       l.split(/\s*,\s*/).forEach(parte => { const mm = parte.match(/^(.+?)\s[xX×]\s?(\d{1,2})$/); if (mm) out.push(mm[2] + 'x ' + mm[1]); });
