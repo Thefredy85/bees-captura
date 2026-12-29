@@ -67,6 +67,10 @@ public class CapturaService extends AccessibilityService {
         Latido.iniciar(this);
         Imprenta.iniciar(this);
         Remoto.iniciar(this);
+        try {   // aviso de arranque: si «encendida_min» es chico, la tableta se reinició completa
+            Latido.diagnostico(this, new org.json.JSONObject().put("plat", Latido.prefs(this).getString("plat_tableta", "")).put("aviso", "inicio")
+                    .put("encendida_min", android.os.SystemClock.elapsedRealtime() / 60000).put("android", Build.VERSION.SDK_INT));
+        } catch (Exception ignored) { }
         h.removeCallbacks(vigilancia);
         h.postDelayed(vigilancia, 15000);
         // Bee's se deja abierta por detrás (sin mostrarse) para que registre sin tener que aparecer
@@ -316,6 +320,7 @@ public class CapturaService extends AccessibilityService {
     }
 
     private void pedidoNuevo(String plat) {
+        if ("DiDi".equals(plat)) didiVentanaHasta = System.currentTimeMillis() + 4 * 60 * 1000L;   // DiDi: se lee la imagen solo durante 4 min tras un pedido nuevo
         if (!Latido.autoActivo(this) || Latido.esAdmin(this) || !Latido.capturaActiva(this)) return;
         if (alguienUsando()) {
             // Alguien está usando la tableta: no se le cambia la pantalla; se registra cuando la deje
@@ -422,8 +427,10 @@ public class CapturaService extends AccessibilityService {
     private long baseDidi = -1, diagDidiT = 0;
     private static final Pattern DIDI_PENDIENTE = Pattern.compile("(?im)(nuevo pedido|^\\s*aceptar\\s*$|^\\s*ver\\s*$|rechazar)");
 
-    private long didiOcrT = 0, pedirProyT = 0;
+    private long didiOcrT = 0, pedirProyT = System.currentTimeMillis(), didiVentanaHasta = 0;   // pedirProyT empieza ahora: no se pide el permiso justo al reiniciar
     private boolean didiOcrCorriendo = false;
+    /** DiDi (tableta vieja): como máximo una lectura de imagen por minuto, y solo tras un pedido nuevo o al tocar el hexágono. */
+    private static final long DIDI_OCR_CADA_MS = 60000;
 
     private void revisarDidi(AccessibilityNodeInfo raiz, String pkg) {
         List<Nodo> todos = new ArrayList<>();
@@ -433,7 +440,9 @@ public class CapturaService extends AccessibilityService {
         if (todos.size() < 3) {
             // DiDi no deja leer su texto en esta pantalla: se lee la imagen (como hace el hexágono), cada 15 s como máximo
             long ah = System.currentTimeMillis();
-            if (didiOcrCorriendo || ah - didiOcrT < 14000) return;
+            boolean pedido = forzado || ah < didiVentanaHasta;
+            if (!pedido) return;                                   // sin pedido nuevo no se toma ninguna imagen
+            if (didiOcrCorriendo || (!forzado && ah - didiOcrT < DIDI_OCR_CADA_MS)) return;
             if (Build.VERSION.SDK_INT < 30 && ProyeccionService.proyeccion == null) {
                 // Se pide el permiso solo (cada 10 min, si nadie usa la tableta). Si en la ventana se marca
                 // «No volver a mostrar» y luego «Iniciar ahora», Android lo da solo las siguientes veces.
@@ -449,9 +458,15 @@ public class CapturaService extends AccessibilityService {
             }
             didiOcrT = ah;
             didiOcrCorriendo = true;
-            tomarImagen(bmp -> {
+            tomarImagenChica(bmp -> {
                 if (bmp == null) { didiOcrCorriendo = false; return; }
-                leerLineas(bmp, lineas -> {
+                final float esc = pant.width() > 0 ? pant.width() / (float) bmp.getWidth() : 1f;
+                leerLineas(bmp, lineasChicas -> {
+                    List<Nodo> lineas = new ArrayList<>();
+                    for (Nodo n : lineasChicas) {   // la imagen va a la mitad de tamaño: las posiciones se pasan a la pantalla real
+                        Rect r = new Rect(Math.round(n.r.left * esc), Math.round(n.r.top * esc), Math.round(n.r.right * esc), Math.round(n.r.bottom * esc));
+                        lineas.add(new Nodo(null, n.s, r));
+                    }
                     didiOcrCorriendo = false;
                     if (ocupado) return;
                     AccessibilityNodeInfo r = getRootInActiveWindow();
@@ -1484,6 +1499,20 @@ public class CapturaService extends AccessibilityService {
         }).start();
     }
 
+    /** Imagen a la mitad de tamaño (para buscar tarjetas en el tablero de DiDi; gasta la cuarta parte de memoria). */
+    private void tomarImagenChica(Consumer<Bitmap> listo) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            tomarImagen(bmp -> {
+                if (bmp == null) { listo.accept(null); return; }
+                Bitmap ch = Bitmap.createScaledBitmap(bmp, Math.max(1, bmp.getWidth() / 2), Math.max(1, bmp.getHeight() / 2), true);
+                if (ch != bmp) bmp.recycle();
+                listo.accept(ch);
+            });
+        } else {
+            ProyeccionService.capturar(this, 2, bmp -> h.post(() -> listo.accept(bmp)));
+        }
+    }
+
     private void tomarImagen(Consumer<Bitmap> listo) {
         if (Build.VERSION.SDK_INT >= 30) {
             takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
@@ -1506,7 +1535,7 @@ public class CapturaService extends AccessibilityService {
                 }
             });
         } else {
-            ProyeccionService.capturar(this, bmp -> h.post(() -> listo.accept(bmp)));
+            ProyeccionService.capturar(this, 1, bmp -> h.post(() -> listo.accept(bmp)));
         }
     }
 

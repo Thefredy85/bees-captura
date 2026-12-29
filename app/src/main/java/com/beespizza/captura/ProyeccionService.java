@@ -72,39 +72,55 @@ public class ProyeccionService extends Service {
         return START_NOT_STICKY;
     }
 
-    /** Toma una sola imagen de la pantalla. */
-    static void capturar(Context c, Consumer<Bitmap> listo) {
+    /**
+     * Toma una sola imagen de la pantalla. divisor 2 = a la mitad de tamaño (la cuarta parte de memoria).
+     * Libera siempre la pantalla virtual, el lector y el bitmap intermedio, también si la imagen no llega (3 s).
+     */
+    static void capturar(Context c, int divisor, Consumer<Bitmap> listo) {
         if (proyeccion == null) { listo.accept(null); return; }
         WindowManager wm = (WindowManager) c.getSystemService(WINDOW_SERVICE);
         DisplayMetrics dm = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(dm);
-        final int w = dm.widthPixels, alto = dm.heightPixels;
+        final int d = Math.max(1, divisor);
+        final int w = dm.widthPixels / d, alto = dm.heightPixels / d;
         final ImageReader lector = ImageReader.newInstance(w, alto, PixelFormat.RGBA_8888, 2);
         final VirtualDisplay[] vd = new VirtualDisplay[1];
         final boolean[] listoYa = {false};
+        final Runnable soltar = () -> {
+            try { if (vd[0] != null) vd[0].release(); } catch (Exception ignored) { }
+            vd[0] = null;
+            try { lector.close(); } catch (Exception ignored) { }
+        };
         lector.setOnImageAvailableListener(r -> {
             if (listoYa[0]) return;
-            Image img = r.acquireLatestImage();
+            Image img = null;
+            try { img = r.acquireLatestImage(); } catch (Exception ignored) { }
             if (img == null) return;
             listoYa[0] = true;
-            Bitmap bmp = null;
+            Bitmap bmp = null, crudo = null;
             try {
                 Image.Plane p = img.getPlanes()[0];
                 ByteBuffer buf = p.getBuffer();
                 int ps = p.getPixelStride(), rs = p.getRowStride();
                 int anchoConRelleno = w + (rs - ps * w) / ps;
-                Bitmap crudo = Bitmap.createBitmap(anchoConRelleno, alto, Bitmap.Config.ARGB_8888);
+                crudo = Bitmap.createBitmap(anchoConRelleno, alto, Bitmap.Config.ARGB_8888);
                 crudo.copyPixelsFromBuffer(buf);
-                bmp = Bitmap.createBitmap(crudo, 0, 0, w, alto);
-            } catch (Exception ignored) {
+                bmp = anchoConRelleno == w ? crudo : Bitmap.createBitmap(crudo, 0, 0, w, alto);
+            } catch (Throwable ignored) {
+                bmp = null;
             } finally {
+                if (crudo != null && crudo != bmp) crudo.recycle();   // antes no se liberaba: ~9 MB por captura
                 img.close();
-                if (vd[0] != null) vd[0].release();
-                lector.close();
+                soltar.run();
             }
             listo.accept(bmp);
         }, h);
-        vd[0] = proyeccion.createVirtualDisplay("bees-captura", w, alto, dm.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, lector.getSurface(), null, h);
+        try {
+            vd[0] = proyeccion.createVirtualDisplay("bees-captura", w, alto, Math.max(1, dm.densityDpi / d),
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, lector.getSurface(), null, h);
+        } catch (Exception e) {
+            soltar.run(); listo.accept(null); return;
+        }
+        h.postDelayed(() -> { if (!listoYa[0]) { listoYa[0] = true; soltar.run(); listo.accept(null); } }, 3000);
     }
 }
